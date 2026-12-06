@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import re
 import sys
 from pathlib import Path
 
@@ -18,14 +19,17 @@ from control_plane_lint import (
     check_framework_mode,
     check_workspace_mode,
     clean_cell,
+    document_cell,
     extract_section,
     normalize_label,
-    parse_field_value_table,
     parse_markdown_table,
     parse_overlay_map,
     parse_strong_fields,
     read_text,
     resolve_declared_path,
+    scope_document,
+    validate_diff_index,
+    validate_scope_links,
 )
 
 
@@ -144,46 +148,6 @@ def overlay_location(root: Path, row_name: str) -> Path | None:
     return resolve_declared_path(result, root, row[0], row[1], row_name)
 
 
-def diff_dir_for_index(root: Path, index_path: Path) -> Path:
-    diff_dir = overlay_location(root, "Requirement diffs")
-    return diff_dir if diff_dir else index_path.parent
-
-
-def find_overlay_diff_index(root: Path) -> Path | None:
-    return overlay_location(root, "Requirement diff index")
-
-
-def find_diff_index(root: Path) -> Path | None:
-    overlay_path = find_overlay_diff_index(root)
-    candidates = [
-        overlay_path,
-        root / "authorities" / "diffs" / "REQUIREMENTS_DIFF_INDEX.md",
-    ]
-    for candidate in candidates:
-        if candidate and candidate.exists() and candidate.is_file():
-            return candidate
-    return None
-
-
-def active_diff_info(index_path: Path) -> dict[str, str]:
-    text = index_path.read_text(encoding="utf-8")
-    section = ""
-    for heading in ("## 3. Current Active Diff", "## Current Active Diff"):
-        section = extract_section(text, heading)
-        if section:
-            break
-
-    fields = parse_field_value_table(section) if section else {}
-    strong_fields = parse_strong_fields(text)
-    if "active diff" not in fields and "current active diff" in strong_fields:
-        fields["active diff"] = clean_cell(strong_fields["current active diff"])
-    if "implementation family" not in fields and "current implementation family" in strong_fields:
-        fields["implementation family"] = clean_cell(
-            strong_fields["current implementation family"]
-        )
-    return fields
-
-
 def is_placeholder(value: str | None) -> bool:
     if value is None:
         return True
@@ -199,24 +163,64 @@ def merge_issues(target: LintResult, source: LintResult) -> None:
     target.issues.extend(source.issues)
 
 
-def runtime_route(fields: dict[str, str]) -> tuple[str, str, str | None]:
-    manual_status = clean_cell(fields.get("manual bootstrap status", ""))
-    code_mode = clean_cell(fields.get("code bootstrap mode", ""))
-    code_status = clean_cell(fields.get("code bootstrap status", ""))
+def workspace_scope(root: Path, result: LintResult, *, local: bool = False) -> dict[str, str] | None:
+    overlay = root / "authorities/PROJECT-OVERLAY.md"
+    if detect_mode(root) != "workspace" or not overlay.is_file():
+        result.error("workspace-not-adopted", f"{root} is not an adopted workspace; check its overlay and worktree.")
+        return None
+    if local and (overlay.is_symlink() or not overlay.resolve().is_relative_to(root)):
+        result.error("scope-external-overlay", "Recovery requires a local workspace overlay.")
+        return None
+    index = overlay_location(root, "Requirement diff index")
+    if index is None or not index.is_file():
+        result.error("diff-index-missing", "The declared REQUIREMENTS_DIFF_INDEX.md could not be read. Check overlay section 10.")
+        return None
+    if local and (index.is_symlink() or not index.resolve().is_relative_to(root)):
+        result.error("scope-external-index", "Recovery requires a local diff index.")
+        return None
+    diff_dir = overlay_location(root, "Requirement diffs")
+    if diff_dir is None or not diff_dir.is_dir():
+        result.error("diff-directory-missing", "The declared Requirement diffs directory does not exist. Check overlay section 10.")
+        return None
+    scope = validate_diff_index(result, index, diff_dir)
+    if scope is None or result.has_errors():
+        return None
+    text = read_text(result, overlay)
+    scope.update(validate_scope_links(result, scope, parse_overlay_map(extract_section(text, "## 10. Document Location Map"))))
+    if result.has_errors():
+        return None
+    scope["diff index"] = str(index)
+    if scope["active diff"].lower() != "none":
+        scope["diff path"] = str(diff_dir / scope["active diff"])
 
-    if manual_status in {"pending", "in-progress"}:
-        return (
-            "manual-bootstrap",
-            f"manual bootstrap status = {manual_status}",
-            "authorities/manual/MANUAL-BOOTSTRAP.md",
-        )
-    if code_mode != "not_required" and code_status in {"pending", "in-progress"}:
-        return (
-            "code-bootstrap",
-            f"code bootstrap mode = {code_mode}, status = {code_status}",
-            "CODE-BOOTSTRAP.md",
-        )
-    return ("normal-work", "manual and code bootstrap state do not require diversion", None)
+    overlay_fields = parse_strong_fields(text)
+    manual = clean_cell(overlay_fields.get("manual bootstrap status", ""))
+    code_mode = clean_cell(overlay_fields.get("code bootstrap mode", ""))
+    code_status = clean_cell(overlay_fields.get("code bootstrap status", ""))
+    if manual in {"pending", "in-progress"}:
+        scope.update(route="manual-bootstrap", document=str(root / "authorities/manual/MANUAL-BOOTSTRAP.md"))
+    elif code_mode != "not_required" and code_status in {"pending", "in-progress"}:
+        scope.update(route="code-bootstrap", document=str(root / "CODE-BOOTSTRAP.md"))
+    elif "diff path" in scope:
+        scope.update(route="normal-work", document=scope["diff path"])
+    elif "direction path" in scope:
+        scope.update(route="direction-definition", document=scope["direction path"])
+    else:
+        scope["route"] = "idle"
+    return scope
+
+
+def print_workspace_scope(scope: dict[str, str]) -> None:
+    print(f"Requirement diff index: {scope['diff index']}")
+    print(f"Active diff: {scope['active diff']}")
+    print(f"Active state: {scope['active state']}")
+    if "diff path" in scope:
+        print(f"Active diff resolved path: {scope['diff path']}")
+        print("Active diff exists: yes")
+    if "direction path" in scope:
+        print(f"Direction in definition: {scope['direction path']}")
+    if "corrective path" in scope:
+        print(f"Review corrective: {scope['review corrective']} ({scope['finding']} in {scope['review path']})")
 
 
 def command_doctor(args: argparse.Namespace) -> int:
@@ -257,15 +261,12 @@ def command_status(args: argparse.Namespace) -> int:
             print(f"- {name}: {status}")
         return 0
 
-    index_path = find_diff_index(root)
-    if index_path:
-        fields = active_diff_info(index_path)
-        print(f"Requirement diff index: {index_path}")
-        print(f"Active diff: {fields.get('active diff', 'unknown')}")
-        print(f"Active state: {fields.get('active state', 'unknown')}")
-    else:
-        print("Requirement diff index: not found")
-    return 0 if mode != "unknown" else 1
+    result = LintResult("scope", root)
+    scope = workspace_scope(root, result)
+    if scope is None:
+        return result.emit()
+    print_workspace_scope(scope)
+    return 0
 
 
 def command_active_diff_show(args: argparse.Namespace) -> int:
@@ -273,25 +274,16 @@ def command_active_diff_show(args: argparse.Namespace) -> int:
     if root is None:
         print(f"ERROR: target path does not exist: {Path(args.target).resolve()}")
         return 1
-    index_path = find_diff_index(root)
-    if not index_path:
-        print(f"ERROR: no REQUIREMENTS_DIFF_INDEX.md found under {root}")
-        return 1
-    fields = active_diff_info(index_path)
-    if not fields:
-        print(f"ERROR: {index_path} has no Current Active Diff data")
-        return 1
-
-    active_diff = fields.get("active diff", "unknown")
-    active_state = fields.get("active state", "unknown")
-    print(f"Index: {index_path}")
-    print(f"Active diff: {active_diff}")
-    print(f"Active state: {active_state}")
-    if active_diff and active_diff.lower() != "none":
-        path = Path(active_diff)
-        resolved = path if path.is_absolute() else diff_dir_for_index(root, index_path) / path
-        print(f"Resolved path: {resolved}")
-        print(f"Exists: {'yes' if resolved.exists() else 'no'}")
+    result = LintResult("scope", root)
+    scope = workspace_scope(root, result)
+    if scope is None:
+        return result.emit()
+    print(f"Index: {scope['diff index']}")
+    print(f"Active diff: {scope['active diff']}")
+    print(f"Active state: {scope['active state']}")
+    if "diff path" in scope:
+        print(f"Resolved path: {scope['diff path']}")
+        print("Exists: yes")
     return 0
 
 
@@ -300,47 +292,20 @@ def command_state(args: argparse.Namespace) -> int:
     if root is None:
         print(f"ERROR: target path does not exist: {Path(args.target).resolve()}")
         return 1
-    mode = detect_mode(root)
-    print(f"Mode: {mode}")
+    result = LintResult("scope", root)
+    scope = workspace_scope(root, result)
+    if scope is None:
+        return result.emit()
+    print("Mode: workspace")
     print(f"Target: {root}")
-    if mode != "workspace":
-        print("ERROR: state requires an adopted workspace target")
-        return 1
-
-    overlay = root / "authorities" / "PROJECT-OVERLAY.md"
-    if not overlay.exists():
-        print(f"ERROR: PROJECT-OVERLAY.md not found under {root}")
-        return 1
-    fields = parse_strong_fields(overlay.read_text(encoding="utf-8"))
-
-    for label, key in (
-        ("Manual bootstrap status", "manual bootstrap status"),
-        ("Manual readiness level", "manual readiness level"),
-        ("Code bootstrap mode", "code bootstrap mode"),
-        ("Code bootstrap status", "code bootstrap status"),
-        ("Code bootstrap source type", "code bootstrap source type"),
-        ("Code bootstrap requested output", "code bootstrap requested output"),
+    fields = parse_strong_fields((root / "authorities/PROJECT-OVERLAY.md").read_text(encoding="utf-8"))
+    for label in (
+        "Manual bootstrap status", "Manual readiness level", "Code bootstrap mode",
+        "Code bootstrap status", "Code bootstrap source type", "Code bootstrap requested output",
     ):
-        print(f"{label}: {clean_cell(fields.get(key, 'unknown'))}")
-
-    index_path = find_diff_index(root)
-    if index_path:
-        active_fields = active_diff_info(index_path)
-        active_diff = active_fields.get("active diff", "unknown")
-        active_state = active_fields.get("active state", "unknown")
-        print(f"Requirement diff index: {index_path}")
-        print(f"Active diff: {active_diff}")
-        print(f"Active state: {active_state}")
-        if active_diff and active_diff.lower() != "none":
-            path = Path(active_diff)
-            resolved = path if path.is_absolute() else diff_dir_for_index(root, index_path) / path
-            print(f"Active diff resolved path: {resolved}")
-            print(f"Active diff exists: {'yes' if resolved.exists() else 'no'}")
-    else:
-        print("Requirement diff index: not found")
-
-    route, _, _ = runtime_route(fields)
-    print(f"Route: {route}")
+        print(f"{label}: {clean_cell(fields.get(label.lower(), 'unknown'))}")
+    print_workspace_scope(scope)
+    print(f"Route: {scope['route']}")
     return 0
 
 
@@ -349,20 +314,136 @@ def command_route(args: argparse.Namespace) -> int:
     if root is None:
         print(f"ERROR: target path does not exist: {Path(args.target).resolve()}")
         return 1
-    if detect_mode(root) != "workspace":
-        print("ERROR: route requires an adopted workspace target")
-        return 1
-    overlay = root / "authorities" / "PROJECT-OVERLAY.md"
-    if not overlay.exists():
-        print(f"ERROR: PROJECT-OVERLAY.md not found under {root}")
-        return 1
-    fields = parse_strong_fields(overlay.read_text(encoding="utf-8"))
-    route, reason, document = runtime_route(fields)
-    print(f"Route: {route}")
-    if route != "normal-work":
-        print(f"Reason: {reason}")
-        print(f"Document: {document}")
+    result = LintResult("scope", root)
+    scope = workspace_scope(root, result)
+    if scope is None:
+        return result.emit()
+    print(f"Route: {scope['route']}")
+    if document := scope.get("document"):
+        path = Path(document)
+        print(f"Document: {path.relative_to(root) if path.is_relative_to(root) else path}")
+    else:
+        print("Next: Define a direction when requested; no implementation packet is active.")
     return 0
+
+
+def command_context(args: argparse.Namespace) -> int:
+    root = resolve_existing_target(args.target)
+    if root is None:
+        print(f"ERROR: target path does not exist: {Path(args.target).resolve()}", file=sys.stderr)
+        return 1
+    result = LintResult("scope", root)
+    scope = workspace_scope(root, result, local=True)
+    if scope is None:
+        for issue in result.issues:
+            print(f"{issue.severity.upper()}: [{issue.code}] {issue.message}", file=sys.stderr)
+        return 1
+
+    def emit(key: str, value: str) -> None:
+        sys.stdout.buffer.write(f"{key}\0{value}\0".encode("utf-8"))
+
+    emit("schema", "flow-context-v1")
+    emit("root", str(root))
+    emit("route", scope["route"])
+    emit("diff_index", scope["diff index"])
+    if "document" in scope:
+        emit("document", scope["document"])
+    if scope["route"] != "normal-work":
+        return 0
+    emit("diff", scope["diff path"])
+    if (family := scope.get("implementation family")) and family != "none":
+        emit("family", family)
+    for key, label in (("review_index", "Review index"), ("campaign_index", "Test campaign index")):
+        if (path := overlay_location(root, label)) and path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root):
+            emit(key, str(path))
+    for key, field in (
+        ("corrective", "corrective path"), ("review", "review path"), ("finding", "finding"),
+    ):
+        if (value := scope.get(field)) and value != "none":
+            emit(key, value)
+    index = overlay_location(root, "Implementation packet index")
+    if index is None or not index.is_file() or index.is_symlink() or not index.resolve().is_relative_to(root):
+        emit("packet_projection", "index-unavailable")
+        return 0
+    emit("impl_index", str(index))
+    text = index.read_text(encoding="utf-8")
+    plan = extract_section(text, "## 6. Active Diff Planning")
+    prefix = "Current active diff: "
+    owner = document_cell("\n".join(line[len(prefix):] for line in plan.splitlines() if line.startswith(prefix)))
+    name = Path(scope["diff path"]).name
+    state_column = 2
+    if owner in {scope["active diff"], name}:
+        rows = parse_markdown_table(plan)[1:]
+    else:
+        # Alternate adopted registry: an explicit authority column binds each packet.
+        match = re.fullmatch(r"REQUIREMENTS_DIFF_(v[0-9]+(?:\.[0-9]+)+)-.*\.md", name)
+        authorities = {name, match[1]} if match else {name}
+        table = False
+        state_column = 3
+        rows = []
+        for line in text.splitlines():
+            if not line.startswith("|"):
+                table = False
+                continue
+            for row in parse_markdown_table(line):
+                if row == ["Packet", "Authority", "Scope", "State"]:
+                    table = True
+                elif table and len(row) == 4 and clean_cell(row[1]) in authorities:
+                    rows.append(row)
+        if not rows:
+            emit("packet_projection", "no-active-plan")
+            return 0
+    base = overlay_location(root, "Implementation packets") or root / "authorities/impl"
+    packets = []
+    for row in rows:
+        ref = document_cell(row[0])
+        if ref.startswith("IMPL-") and ref.endswith(".md") and not is_placeholder(ref):
+            packets.append((ref, clean_cell(row[state_column]) if len(row) > state_column else ""))
+    for ref, state in packets[:24]:
+        candidate = base / ref
+        path = scope_document(root, str(candidate.relative_to(root)), base, "IMPL-*.md") if candidate.is_relative_to(root) else None
+        if path is None:
+            emit("packet_unavailable", ref)
+        else:
+            emit("packet", str(path))
+            emit("packet_state", state)
+    emit("packet_projection", "active-plan")
+    emit("packet_omitted", str(max(0, len(packets) - 24)))
+    return 0
+
+
+def command_check_catalog(args: argparse.Namespace) -> int:
+    root = Path(args.target).resolve()
+    result = LintResult("catalog", root)
+    authority = root / "authorities"
+    first = authority / "index.md"
+    if not first.is_file() or first.is_symlink() or authority.is_symlink():
+        result.error("catalog-missing", "Install authorities/index.md from the catalog template.")
+        return result.emit()
+    visited: set[Path] = set()
+    pending = [first]
+    while pending:
+        catalog = pending.pop()
+        if catalog in visited:
+            continue
+        visited.add(catalog)
+        for link in re.findall(r"\[\[([^][]+)\]\]", read_text(result, catalog)):
+            ref = re.split(r"[|#]", link, maxsplit=1)[0].strip()
+            if not ref or Path(ref).is_absolute():
+                result.error("catalog-link-invalid", f"Use an authorities-relative wikilink in {catalog}: {ref}")
+                continue
+            path = authority / (ref if ref.endswith(".md") else ref + ".md")
+            resolved = path.resolve()
+            if not path.is_file() or path.is_symlink() or not resolved.is_relative_to(authority):
+                result.error("catalog-link-unresolved", f"{catalog} links to '{ref}'; link to an existing Markdown file inside authorities/.")
+            elif resolved.name == "index.md":
+                pending.append(resolved)
+    for label in ("Directions", "Product contracts"):
+        if (base := overlay_location(root, label)) and base.is_dir():
+            path = base.resolve() / "index.md"
+            if path.is_relative_to(authority) and path not in visited:
+                result.error("catalog-extension-unlisted", f"Link the {label} index ({path}) from authorities/index.md.")
+    return result.emit()
 
 
 def command_where(args: argparse.Namespace) -> int:
@@ -951,6 +1032,10 @@ def build_parser() -> argparse.ArgumentParser:
     route.add_argument("target", nargs="?", default=".")
     route.set_defaults(func=command_route)
 
+    context = sub.add_parser("context", help="Emit versioned worktree context as NUL-delimited key/value pairs")
+    context.add_argument("target", nargs="?", default=".")
+    context.set_defaults(func=command_context)
+
     where = sub.add_parser("where", help="Resolve a document location from overlay sec. 10")
     where.add_argument("values", nargs="*")
     where.set_defaults(func=command_where)
@@ -983,6 +1068,10 @@ def build_parser() -> argparse.ArgumentParser:
     check_campaign = check_sub.add_parser("campaign", help="Check a test campaign")
     check_campaign.add_argument("path")
     check_campaign.set_defaults(func=command_check_campaign)
+
+    check_catalog = check_sub.add_parser("catalog", help="Validate authority-catalog wikilinks and extension indexes")
+    check_catalog.add_argument("target", nargs="?", default=".")
+    check_catalog.set_defaults(func=command_check_catalog)
 
     sync = sub.add_parser("sync-check", help="Compare installed flow files against this framework")
     sync.add_argument("workspace", nargs="?", default=".")

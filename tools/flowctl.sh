@@ -15,13 +15,13 @@ ISSUE_LOG=""
 
 emit_error() {
   local code="$1" msg="$2"
-  ISSUE_LOG="${ISSUE_LOG}ERROR: [${code}] ${msg}\n"
+  ISSUE_LOG="${ISSUE_LOG}ERROR: [${code}] ${msg}"$'\n'
   ERR_COUNT=$(( ERR_COUNT + 1 ))
 }
 
 emit_warning() {
   local code="$1" msg="$2"
-  ISSUE_LOG="${ISSUE_LOG}WARNING: [${code}] ${msg}\n"
+  ISSUE_LOG="${ISSUE_LOG}WARNING: [${code}] ${msg}"$'\n'
   WARN_COUNT=$(( WARN_COUNT + 1 ))
 }
 
@@ -29,7 +29,7 @@ emit_ok() { printf 'OK: %s\n' "$1"; }
 
 print_issues() {
   local mode="$1" root="$2"
-  printf '%b' "$ISSUE_LOG"
+  printf '%s' "$ISSUE_LOG"
   printf 'SUMMARY: mode=%s root=%s errors=%d warnings=%d\n' \
     "$mode" "$root" "$ERR_COUNT" "$WARN_COUNT"
 }
@@ -48,7 +48,7 @@ resolve_dir() {
 resolve_target_dir() {
   local p="$1"
   [[ -d "$p" ]] || return 1
-  resolve_dir "$p"
+  ( cd -P -- "$p" && pwd -P )
 }
 
 resolve_file_path() {
@@ -75,6 +75,15 @@ normalize_label() {
 
 clean_cell() {
   printf '%s' "$1" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^`//;s/`$//'
+}
+
+document_cell() {
+  local value pattern='^\[[^][]+\]\(<?([^<>]+)>?\)$'
+  value=$(clean_cell "$1")
+  if [[ "$value" =~ $pattern ]]; then
+    value="${BASH_REMATCH[1]}"
+  fi
+  printf '%s' "${value#./}"
 }
 
 is_placeholder() {
@@ -232,24 +241,6 @@ resolve_declared_path() {
 
 # ── diff index ─────────────────────────────────────────────────────────────────
 
-find_overlay_diff_index() {
-  local root="$1"
-  local overlay="$root/authorities/PROJECT-OVERLAY.md"
-  [[ ! -f "$overlay" ]] && return
-  local text map_section
-  text=$(cat "$overlay")
-  map_section=$(extract_section "$text" "## 10. Document Location Map")
-  [[ -z "$map_section" ]] && return
-  while IFS=$'\t' read -r dt dl al; do
-    local nt
-    nt=$(normalize_label "$dt")
-    if [[ "$nt" == "requirement diff index" ]]; then
-      resolve_declared_path "$root" "$dl" "$al" "Requirement diff index"
-      return
-    fi
-  done < <(parse_overlay_map "$map_section")
-}
-
 overlay_location() {
   local root="$1" row_name="$2"
   local overlay="$root/authorities/PROJECT-OVERLAY.md"
@@ -266,48 +257,27 @@ overlay_location() {
   done < <(parse_overlay_map "$map_section")
 }
 
-diff_dir_for_index() {
-  local root="$1" index_path="$2"
-  local diff_dir
-  diff_dir=$(overlay_location "$root" "Requirement diffs" 2>/dev/null || printf '')
-  if [[ -n "$diff_dir" ]]; then
-    printf '%s' "${diff_dir%/}"
-  else
-    dirname "$index_path"
-  fi
-}
-
-find_diff_index() {
-  local root="$1"
-  local overlay_path
-  overlay_path=$(find_overlay_diff_index "$root" 2>/dev/null || printf '')
-  local c
-  for c in "$overlay_path" \
-            "$root/authorities/diffs/REQUIREMENTS_DIFF_INDEX.md"; do
-    [[ -n "$c" && -f "$c" ]] && printf '%s' "$c" && return
-  done
-}
-
-# outputs key=value lines: active_diff=..., active_state=...
-active_diff_info() {
-  local index_path="$1"
-  local text section
-  text=$(cat "$index_path")
-  section=$(extract_section "$text" "## 3. Current Active Diff")
-  local active_diff="" active_state=""
-  if [[ -n "$section" ]]; then
-    while IFS= read -r row; do
-      local k v nk
-      k=$(get_cell "$row" 1); v=$(get_cell "$row" 2)
-      nk=$(normalize_label "$k")
-      case "$nk" in
-        "active diff")  active_diff=$(clean_cell "$v") ;;
-        "active state") active_state=$(clean_cell "$v") ;;
-      esac
-    done < <(table_rows "$section" | tail -n +2)
-  fi
-  [[ -z "$active_diff" ]] && active_diff=$(clean_cell "$(get_strong_field "$text" "current active diff")")
-  printf 'active_diff=%s\nactive_state=%s\n' "$active_diff" "$active_state"
+read_scope_fields() {
+  local section="$1" row key value seen='|'
+  scope_diff="" scope_state="" scope_family="" scope_direction="" scope_corrective="" scope_diff_path=""
+  while IFS= read -r row; do
+    key=$(normalize_label "$(get_cell "$row" 1)")
+    value=$(clean_cell "$(get_cell "$row" 2)")
+    case "$key" in
+      "active diff") scope_diff=$(document_cell "$value") ;;
+      "active state") scope_state="$value" ;;
+      "implementation family") scope_family="$value" ;;
+      "direction in definition") scope_direction=$(document_cell "$value") ;;
+      "review corrective") scope_corrective=$(document_cell "$value") ;;
+      *) continue ;;
+    esac
+    if [[ "$seen" == *"|$key|"* ]]; then
+      emit_error "diff-index-duplicate-field" "Current Active Diff repeats '$key'; keep a single row."
+    fi
+    seen="$seen$key|"
+  done < <(table_rows "$section" | tail -n +2)
+  [[ "$(normalize_label "$scope_direction")" == "none" ]] && scope_direction=""
+  [[ "$(normalize_label "$scope_corrective")" == "none" ]] && scope_corrective=""
 }
 
 # ── substring order ────────────────────────────────────────────────────────────
@@ -394,16 +364,8 @@ validate_diff_index() {
     return
   fi
 
-  local active_diff="" active_state=""
-  while IFS= read -r row; do
-    local k v nk
-    k=$(get_cell "$row" 1); v=$(get_cell "$row" 2)
-    nk=$(normalize_label "$k")
-    case "$nk" in
-      "active diff")  active_diff=$(clean_cell "$v") ;;
-      "active state") active_state=$(clean_cell "$v") ;;
-    esac
-  done < <(table_rows "$active_section" | tail -n +2)
+  read_scope_fields "$active_section"
+  local active_diff="$scope_diff" active_state="$scope_state"
 
   [[ -z "$active_diff" ]] && \
     emit_error "diff-index-active-diff-missing" \
@@ -431,6 +393,7 @@ validate_diff_index() {
         /*) active_path="$active_diff" ;;
         *)  active_path="$diff_dir/$active_diff" ;;
       esac
+      scope_diff_path="$active_path"
       [[ ! -f "$active_path" ]] && \
         emit_error "diff-index-active-missing" \
           "Active diff declared by REQUIREMENTS_DIFF_INDEX.md does not exist: $active_path"
@@ -445,39 +408,132 @@ validate_diff_index() {
     return
   fi
 
-  local active_head_count=0
+  local active_head_count=0 active_heads="" has_active_ledger=0 active_name row n st entry
+  active_name=$(basename "$active_diff")
   while IFS= read -r row; do
-    local n
     n=$(count_cells "$row")
     [[ "$n" -lt 3 ]] && continue
-    local st
-    st=$(clean_cell "$(get_cell "$row" 3)")
-    [[ "$(printf "%s" "$st" | tr '[:upper:]' '[:lower:]')" == "active head" ]] && active_head_count=$(( active_head_count + 1 ))
+    st=$(normalize_label "$(clean_cell "$(get_cell "$row" 3)")")
+    [[ "$st" == "active head" ]] || continue
+    entry=$(document_cell "$(get_cell "$row" 1)")
+    active_head_count=$(( active_head_count + 1 ))
+    active_heads="${active_heads:+$active_heads, }$entry"
+    [[ "$entry" == "$active_diff" || "$entry" == "$active_name" ]] && has_active_ledger=1
   done < <(table_rows "$ledger_section" | tail -n +2)
 
   [[ "$active_head_count" -gt 1 ]] && \
     emit_error "diff-index-multiple-active-heads" \
-      "Diff ledger declares more than one active head"
+      "Diff ledger has multiple active heads: $active_heads. Reconcile them with the Current Active Diff table."
 
-  if [[ "$ad_lower" != "none" ]]; then
-    local active_name has_active_ledger=0
-    active_name=$(basename "$active_diff")
-    while IFS= read -r row; do
-      local n
-      n=$(count_cells "$row")
-      [[ "$n" -lt 3 ]] && continue
-      local c1 st
-      c1=$(clean_cell "$(get_cell "$row" 1)")
-      st=$(clean_cell "$(get_cell "$row" 3)")
-      if [[ "$(printf "%s" "$st" | tr '[:upper:]' '[:lower:]')" == "active head" ]] && \
-         [[ "$c1" == "$active_diff" || "$c1" == "$active_name" ]]; then
-        has_active_ledger=1; break
-      fi
-    done < <(table_rows "$ledger_section" | tail -n +2)
+  if [[ "$ad_lower" == "none" ]]; then
+    [[ "$active_head_count" -ne 0 ]] && \
+      emit_error "diff-index-idle-with-head" \
+        "Active diff is none but the ledger marks $active_heads active. Reconcile the pointer and ledger."
+    [[ -n "$scope_corrective" ]] && \
+      emit_error "diff-index-idle-with-corrective" "No review corrective is executable while Active diff is none."
+  else
     [[ "$has_active_ledger" -eq 0 ]] && \
       emit_error "diff-index-ledger-mismatch" \
-        "Active diff is not registered as active head in the diff ledger"
+        "Active diff '$active_diff' is not registered as active head (ledger: ${active_heads:-none})."
+    [[ -n "$scope_direction" ]] && \
+      emit_error "diff-index-direction-with-head" "Clear Direction in definition before admitting an active head. The direction document is preserved."
   fi
+  return 0
+}
+
+# Scope pointers are worktree-relative, unlike historical overlay locations.
+scope_document() {
+  local root="$1" value="$2" base="$3" pattern="$4" path parent
+  [[ "$value" =~ ^[^/].*\.md$ && "$value" != *$'\n'* && "$value" != *$'\r'* && "$value" != *$'\t'* ]] || return 1
+  path="$root/$value"
+  [[ -f "$path" && ! -L "$path" ]] || return 1
+  parent=$(cd -P -- "$(dirname "$path")" && pwd -P) || return 1
+  [[ -n "$base" && "$base" == "$root/"* && ( "$parent" == "$base" || "$parent" == "$base/"* ) ]] || return 1
+  [[ "$(basename "$path")" == $pattern ]] || return 1
+  printf '%s/%s' "$parent" "$(basename "$path")"
+}
+
+scope_category() {
+  local root="$1" label="$2" fallback="$3" path
+  path=$(overlay_location "$root" "$label")
+  ( cd -P -- "${path:-$root/$fallback}" 2>/dev/null && pwd -P )
+}
+
+scope_value_present() {
+  local value pattern='^\[[^][]+\]$'
+  value=$(clean_cell "$1")
+  [[ -n "$value" && ! "$value" =~ $pattern ]]
+}
+
+validate_scope_links() {
+  local root="$1" base packet packet_text review review_text finding row field decision=0 found=0
+  if [[ -n "$scope_direction" ]]; then
+    base=$(scope_category "$root" Directions authorities/directions)
+    if ! scope_direction_path=$(scope_document "$root" "$scope_direction" "$base" 'DIRECTION-*.md') ||
+      [[ "$(basename "$scope_direction_path")" == "DIRECTION-TEMPLATE.md" ]]; then
+      emit_error "direction-pointer-invalid" "Direction in definition must name an existing DIRECTION-*.md under the declared directions directory, not its template."
+    fi
+  fi
+  [[ -n "$scope_corrective" ]] || return 0
+  base=$(scope_category "$root" "Implementation packets" authorities/impl)
+  if ! packet=$(scope_document "$root" "$scope_corrective" "$base" 'IMPL-*.md') ||
+    [[ "$(basename "$packet")" == "IMPL-TEMPLATE.md" || "$(basename "$packet")" == "IMPL-INDEX.md" ]]; then
+    emit_error "review-corrective-invalid" "Review corrective must name one existing IMPL packet under the declared implementation directory."
+    return
+  fi
+  packet_text=$(cat "$packet")
+  field=$(extract_section "$packet_text" "## 4. Behavioral Definition Gate")
+  if [[ "$(normalize_label "$(get_strong_field "$field" "gate status")")" != "clear" ]]; then
+    emit_error "review-corrective-gate" "Clear the corrective packet's Behavioral Definition Gate before selecting it."
+  fi
+  if ! scope_value_present "$(get_strong_field "$field" "authority reference")"; then
+    emit_error "review-corrective-authority" "The corrective packet's gate must cite the authority for the behavior to restore."
+  fi
+  case "$(normalize_label "$(get_strong_field "$packet_text" "execution status")")" in
+    implemented|merged|closed|"closed after empirical validation"|cancelled|deferred|superseded)
+      emit_error "review-corrective-terminal" "Remove $scope_corrective from the selection: its execution state is terminal."
+      ;;
+  esac
+  field=$(extract_section "$packet_text" "## Review Corrective")
+  finding=$(clean_cell "$(get_strong_field "$field" "review finding")")
+  if ! scope_value_present "$finding" || ! scope_value_present "$(get_strong_field "$field" "behavior to restore")"; then
+    emit_error "review-corrective-fields" "Record the Review finding ID and Behavior to restore in the corrective packet."
+    return
+  fi
+  base=$(scope_category "$root" "Review records" authorities/reviews)
+  if ! review=$(scope_document "$root" "$(document_cell "$(get_strong_field "$field" "review record")")" "$base" '*.md'); then
+    emit_error "review-corrective-review" "Review record must point to an existing review in the declared review directory."
+    return
+  fi
+  review_text=$(cat "$review")
+  while IFS= read -r row; do
+    [[ "$(clean_cell "$(get_cell "$row" 1)")" == "$finding" ]] && found=$(( found + 1 ))
+  done < <(table_rows "$(extract_section "$review_text" "## 3. Findings / Questions")" | tail -n +2)
+  while IFS= read -r row; do
+    [[ "$(clean_cell "$(get_cell "$row" 1)")" == "$finding" ]] &&
+      scope_value_present "$(get_cell "$row" 2)" && scope_value_present "$(get_cell "$row" 3)" && decision=$(( decision + 1 ))
+  done < <(table_rows "$(extract_section "$review_text" "## 5. Decision / Answer")" | tail -n +2)
+  if [[ "$found" -ne 1 || "$decision" -ne 1 ]]; then
+    emit_error "review-corrective-decision" "Record exactly one finding '$finding' and its decision and authority in $review before selecting $packet."
+  fi
+  scope_review_path="$review"
+  scope_finding="$finding"
+  local impl_index status registered=0 entries=0
+  impl_index=$(overlay_location "$root" "Implementation packet index")
+  impl_index="${impl_index:-$root/authorities/impl/IMPL-INDEX.md}"
+  if ! local_scope_file "$root" "$impl_index"; then
+    emit_error "review-corrective-not-open" "Use an IMPL index inside the current worktree to register $scope_corrective."
+    return
+  fi
+  while IFS= read -r row; do
+    field=$(document_cell "$(get_cell "$row" 1)")
+    [[ "$field" == "$(basename "$packet")" || "$field" == "$scope_corrective" ]] || continue
+    entries=$(( entries + 1 ))
+    status=$(normalize_label "$(clean_cell "$(get_cell "$row" 3)")")
+    case "$status" in open|"in progress"|planned|scaffolded) registered=1 ;; esac
+  done < <(table_rows "$(extract_section "$(cat "$impl_index")" "## 5. Packet Index")" | tail -n +2)
+  [[ "$entries" -eq 1 && "$registered" -eq 1 ]] || \
+    emit_error "review-corrective-not-open" "Register one row for $scope_corrective in the IMPL index with a non-terminal execution state."
 }
 
 # ── check framework mode ───────────────────────────────────────────────────────
@@ -547,35 +603,35 @@ check_framework_mode() {
       "CODE-BOOTSTRAP-TEMPORARY-INTEGRATION.md:temporary-bootstrap-ref"
     do
       local fstr="${forbidden%%:*}" fcode="${forbidden##*:}"
-      printf '%s\n' "$text" | grep -qF "$fstr" && \
+      [[ "$text" == *"$fstr"* ]] && \
         emit_error "$fcode" "Forbidden reference '$fstr' still present in $relpath"
     done
   done
 
   local readme
   readme=$(cat "$root/README.md" 2>/dev/null || printf '')
-  printf '%s\n' "$readme" | grep -qF -- '`manual/MANUAL-BOOTSTRAP.md`' || \
+  [[ "$readme" == *'`manual/MANUAL-BOOTSTRAP.md`'* ]] || \
     emit_error "missing-readme-manual-bootstrap" \
       "README.md does not point to manual/MANUAL-BOOTSTRAP.md"
-  printf '%s\n' "$readme" | grep -qF -- '`STARTER.md`' || \
+  [[ "$readme" == *'`STARTER.md`'* ]] || \
     emit_error "missing-readme-starter" "README.md does not point to STARTER.md"
 
   local agent_template
   agent_template=$(cat "$root/templates/AGENT-TEMPLATE.md" 2>/dev/null || printf '')
   check_substring_order "$agent_template" "overlay sec. 8" "overlay sec. 9" \
     "agent-ordering" "AGENT-TEMPLATE.md must inspect overlay sec. 8 before sec. 9"
-  printf '%s\n' "$agent_template" | grep -qF "authorities/manual/MANUAL-BOOTSTRAP.md" || \
+  [[ "$agent_template" == *"authorities/manual/MANUAL-BOOTSTRAP.md"* ]] || \
     emit_error "agent-manual-bootstrap" \
       "AGENT-TEMPLATE.md does not route to authorities/manual/MANUAL-BOOTSTRAP.md"
-  printf '%s\n' "$agent_template" | grep -qF "CODE-BOOTSTRAP.md" || \
+  [[ "$agent_template" == *"CODE-BOOTSTRAP.md"* ]] || \
     emit_error "agent-code-bootstrap" "AGENT-TEMPLATE.md does not route to CODE-BOOTSTRAP.md"
-  printf '%s\n' "$agent_template" | grep -qF "CODE-WORKFLOW-CONTRACT.md" || \
+  [[ "$agent_template" == *"CODE-WORKFLOW-CONTRACT.md"* ]] || \
     emit_error "agent-code-workflow-contract" \
       "AGENT-TEMPLATE.md does not reference CODE-WORKFLOW-CONTRACT.md"
-  printf '%s\n' "$agent_template" | grep -qF "REQUIREMENTS_DIFF_INDEX.md" || \
+  [[ "$agent_template" == *"REQUIREMENTS_DIFF_INDEX.md"* ]] || \
     emit_error "agent-diff-index" \
       "AGENT-TEMPLATE.md does not reference active diff selection through REQUIREMENTS_DIFF_INDEX.md"
-  printf '%s\n' "$agent_template" | grep -qF "authorities/diffs/REQUIREMENTS_DIFF_INDEX.md" && \
+  [[ "$agent_template" == *"authorities/diffs/REQUIREMENTS_DIFF_INDEX.md"* ]] && \
     emit_error "agent-hardcoded-diff-index" \
       "AGENT-TEMPLATE.md hardcodes the diff index path instead of resolving it from the overlay"
 
@@ -588,7 +644,7 @@ check_framework_mode() {
     "## 10. Document Location Map" \
     "## 11. Operational Tooling"
   do
-    printf '%s\n' "$overlay_template" | grep -qF "$heading" || \
+    [[ "$overlay_template" == *"$heading"* ]] || \
       emit_error "overlay-missing-section" "PROJECT-OVERLAY.md missing section: $heading"
   done
   local field
@@ -597,7 +653,7 @@ check_framework_mode() {
     "Code bootstrap mode" "Code bootstrap status" \
     "Code bootstrap source type" "Code bootstrap requested output"
   do
-    printf '%s\n' "$overlay_template" | grep -qF "**${field}:**" || \
+    [[ "$overlay_template" == *"**${field}:**"* ]] || \
       emit_error "overlay-missing-field" "PROJECT-OVERLAY.md missing field template: $field"
   done
   local tooling_spec required command
@@ -633,22 +689,22 @@ check_framework_mode() {
 
   local starter
   starter=$(cat "$root/STARTER.md" 2>/dev/null || printf '')
-  printf '%s\n' "$starter" | grep -qF -- '- `authorities/manual/*`' || \
+  [[ "$starter" == *'- `authorities/manual/*`'* ]] || \
     emit_error "starter-install-set-manual" \
       "STARTER.md required install set does not include authorities/manual/*"
-  printf '%s\n' "$starter" | grep -qF "CODE-WORKFLOW-CONTRACT.md" || \
+  [[ "$starter" == *"CODE-WORKFLOW-CONTRACT.md"* ]] || \
     emit_error "starter-install-set-code-workflow" \
       "STARTER.md required install set does not include CODE-WORKFLOW-CONTRACT.md"
-  printf '%s\n' "$starter" | grep -qF "tools/flowctl.sh" || \
+  [[ "$starter" == *"tools/flowctl.sh"* ]] || \
     emit_error "starter-install-set-flowctl-sh" \
       "STARTER.md required install set does not include tools/flowctl.sh"
-  printf '%s\n' "$starter" | grep -qF "chmod +x tools/flowctl.sh" || \
+  [[ "$starter" == *"chmod +x tools/flowctl.sh"* ]] || \
     emit_error "starter-flowctl-chmod" \
       "STARTER.md does not activate tools/flowctl.sh with chmod +x during filesystem adoption"
-  printf '%s\n' "$starter" | grep -qF "REQUIREMENTS_DIFF_INDEX.md" || \
+  [[ "$starter" == *"REQUIREMENTS_DIFF_INDEX.md"* ]] || \
     emit_error "starter-install-set-diff-index" \
       "STARTER.md required install set does not include REQUIREMENTS_DIFF_INDEX.md"
-  printf '%s\n' "$starter" | grep -qF "REQUIREMENTS-DIFF-INDEX-TEMPLATE.md" || \
+  [[ "$starter" == *"REQUIREMENTS-DIFF-INDEX-TEMPLATE.md"* ]] || \
     emit_error "starter-install-set-diff-index-template" \
       "STARTER.md required install set does not include REQUIREMENTS-DIFF-INDEX-TEMPLATE.md"
   local tname
@@ -658,11 +714,11 @@ check_framework_mode() {
     "TEST-CAMPAIGN-INDEX-TEMPLATE.md" "TEST-CAMPAIGN-TEMPLATE.md" \
     "TEST-ENVIRONMENT-STARTUP-TEMPLATE.md"
   do
-    printf '%s\n' "$starter" | grep -qF "$tname" || \
+    [[ "$starter" == *"$tname"* ]] || \
       emit_error "starter-install-set-category-template" \
         "STARTER.md required install set does not include $tname"
   done
-  printf '%s\n' "$starter" | grep -qF -- '- `STARTER.md`' || \
+  [[ "$starter" == *'- `STARTER.md`'* ]] || \
     emit_error "starter-non-install-set" \
       "STARTER.md non-install set does not include STARTER.md"
   check_substring_order "$starter" "overlay sec. 8" "overlay sec. 9" \
@@ -671,16 +727,16 @@ check_framework_mode() {
 
   local structure_doc
   structure_doc=$(cat "$root/flow-of-work-contract/05-PROJECT-STRUCTURE.md" 2>/dev/null || printf '')
-  printf '%s\n' "$structure_doc" | grep -qF -- '`authorities/manual/`' || \
+  [[ "$structure_doc" == *'`authorities/manual/`'* ]] || \
     emit_error "structure-manual-folder" \
       "05-PROJECT-STRUCTURE.md does not declare authorities/manual/"
-  printf '%s\n' "$structure_doc" | grep -qF "CODE-WORKFLOW-CONTRACT.md" || \
+  [[ "$structure_doc" == *"CODE-WORKFLOW-CONTRACT.md"* ]] || \
     emit_error "structure-code-workflow-contract" \
       "05-PROJECT-STRUCTURE.md does not declare CODE-WORKFLOW-CONTRACT.md"
-  printf '%s\n' "$structure_doc" | grep -qF "REQUIREMENTS_DIFF_INDEX.md" || \
+  [[ "$structure_doc" == *"REQUIREMENTS_DIFF_INDEX.md"* ]] || \
     emit_error "structure-diff-index" \
       "05-PROJECT-STRUCTURE.md does not declare REQUIREMENTS_DIFF_INDEX.md"
-  printf '%s\n' "$structure_doc" | grep -qF "06-VALIDATION-EXECUTION-CONTRACT.md" || \
+  [[ "$structure_doc" == *"06-VALIDATION-EXECUTION-CONTRACT.md"* ]] || \
     emit_error "structure-validation-contract" \
       "05-PROJECT-STRUCTURE.md does not declare 06-VALIDATION-EXECUTION-CONTRACT.md"
   for tname in \
@@ -689,12 +745,12 @@ check_framework_mode() {
     "TEST-CAMPAIGN-INDEX.md" "TEST-CAMPAIGN-TEMPLATE.md" \
     "TEST-ENVIRONMENT-STARTUP.md"
   do
-    printf '%s\n' "$structure_doc" | grep -qF "$tname" || \
+    [[ "$structure_doc" == *"$tname"* ]] || \
       emit_error "structure-category-template" \
         "05-PROJECT-STRUCTURE.md does not declare $tname"
   done
-  { printf '%s\n' "$structure_doc" | grep -qF "Temporary adoption-only root files" && \
-    printf '%s\n' "$structure_doc" | grep -qF -- '`STARTER.md`'; } || \
+  { [[ "$structure_doc" == *"Temporary adoption-only root files"* ]] && \
+    [[ "$structure_doc" == *'`STARTER.md`'* ]]; } || \
     emit_error "structure-temporary-root" \
       "05-PROJECT-STRUCTURE.md does not describe STARTER.md as the temporary adoption-only root file"
 
@@ -732,23 +788,23 @@ check_workspace_mode() {
 
   local agent_text
   agent_text=$(cat "$root/AGENT.md" 2>/dev/null || printf '')
-  printf '%s\n' "$agent_text" | grep -qF "## 1. Initialization Check" && \
+  [[ "$agent_text" == *"## 1. Initialization Check"* ]] && \
     emit_error "runtime-agent-template-leak" \
       "AGENT.md still contains the template-only Initialization Check section"
-  { printf '%s\n' "$agent_text" | grep -qF "route the user to the framework repo" || \
-    printf '%s\n' "$agent_text" | grep -qF "STARTER.md"; } && \
+  { [[ "$agent_text" == *"route the user to the framework repo"* ]] || \
+    [[ "$agent_text" == *"STARTER.md"* ]]; } && \
     emit_error "runtime-agent-adoption-fallback" \
       "AGENT.md still contains adoption fallback text or STARTER.md references"
-  printf '%s\n' "$agent_text" | grep -qF "[Project Name]" && \
+  [[ "$agent_text" == *"[Project Name]"* ]] && \
     emit_error "runtime-agent-placeholder" \
       "AGENT.md still contains [Project Name] placeholder text"
-  printf '%s\n' "$agent_text" | grep -qF "CODE-WORKFLOW-CONTRACT.md" || \
+  [[ "$agent_text" == *"CODE-WORKFLOW-CONTRACT.md"* ]] || \
     emit_error "runtime-agent-code-workflow-contract" \
       "AGENT.md does not reference CODE-WORKFLOW-CONTRACT.md"
 
   local overlay_text
   overlay_text=$(cat "$root/authorities/PROJECT-OVERLAY.md" 2>/dev/null || printf '')
-  printf '%s\n' "$overlay_text" | grep -qF "[Project Name]" && \
+  [[ "$overlay_text" == *"[Project Name]"* ]] && \
     emit_error "overlay-placeholder" \
       "PROJECT-OVERLAY.md still contains [Project Name] placeholder text"
 
@@ -927,7 +983,9 @@ check_workspace_mode() {
       [[ -n "$dpath" ]] && diff_dir="$dpath"
       break
     done < <(parse_overlay_map "$map_section")
+    local prior_errors="$ERR_COUNT"
     validate_diff_index "$index_path" "$diff_dir"
+    [[ -f "$index_path" && "$ERR_COUNT" -eq "$prior_errors" ]] && validate_scope_links "$root"
   fi
 }
 
@@ -1454,7 +1512,7 @@ check_workspace_sync() {
   if [[ -f "$overlay" ]]; then
     local overlay_text
     overlay_text=$(cat "$overlay")
-    printf '%s\n' "$overlay_text" | grep -qF "## 11. Operational Tooling" || \
+    [[ "$overlay_text" == *"## 11. Operational Tooling"* ]] || \
       emit_warning "sync-overlay-tooling-old" \
         "Workspace overlay does not use current sec. 11 Operational Tooling shape"
   else
@@ -1506,24 +1564,78 @@ cmd_status() {
     return 0
   fi
 
-  local index_path
-  index_path=$(find_diff_index "$root" 2>/dev/null || printf '')
-  if [[ -n "$index_path" ]]; then
-    local active_diff="" active_state=""
-    while IFS= read -r line; do
-      case "$line" in
-        active_diff=*)  active_diff="${line#active_diff=}" ;;
-        active_state=*) active_state="${line#active_state=}" ;;
-      esac
-    done < <(active_diff_info "$index_path")
-    printf 'Requirement diff index: %s\n' "$index_path"
-    printf 'Active diff: %s\n' "${active_diff:-unknown}"
-    printf 'Active state: %s\n' "${active_state:-unknown}"
-  else
-    printf 'Requirement diff index: not found\n'
-  fi
+  load_workspace_scope "$root" || return 1
+  print_workspace_scope
+}
 
-  [[ "$mode" != "unknown" ]]
+load_workspace_scope() {
+  local root="$1" overlay="$1/authorities/PROJECT-OVERLAY.md"
+  local overlay_text manual code_mode code_status diff_dir
+  if [[ "$(detect_mode "$root")" != "workspace" || ! -f "$overlay" ]]; then
+    printf 'ERROR: %s is not an adopted workspace; check its overlay and worktree.\n' "$root"
+    return 1
+  fi
+  if [[ "${2:-}" == "local" ]] && ! local_scope_file "$root" "$overlay"; then
+    printf 'ERROR: recovery requires a local workspace overlay.\n'
+    return 1
+  fi
+  scope_index=$(overlay_location "$root" "Requirement diff index")
+  if [[ ! -f "$scope_index" ]]; then
+    printf 'ERROR: The declared REQUIREMENTS_DIFF_INDEX.md could not be read in %s. Check overlay section 10.\n' "$root"
+    return 1
+  fi
+  diff_dir=$(overlay_location "$root" "Requirement diffs")
+  if [[ ! -d "$diff_dir" ]]; then
+    printf 'ERROR: The declared Requirement diffs directory does not exist in %s. Check overlay section 10.\n' "$root"
+    return 1
+  fi
+  if [[ "${2:-}" == "local" ]] && ! local_scope_file "$root" "$scope_index"; then
+    printf 'ERROR: recovery requires a local diff index.\n'
+    return 1
+  fi
+  scope_direction_path="" scope_review_path="" scope_finding="" scope_route_doc=""
+  validate_diff_index "$scope_index" "${diff_dir%/}"
+  [[ "$ERR_COUNT" -ne 0 ]] || validate_scope_links "$root"
+  if [[ "$ERR_COUNT" -ne 0 ]]; then
+    print_issues "scope" "$root"
+    return 1
+  fi
+  overlay_text=$(cat "$overlay")
+  manual=$(clean_cell "$(get_strong_field "$overlay_text" "manual bootstrap status")")
+  code_mode=$(clean_cell "$(get_strong_field "$overlay_text" "code bootstrap mode")")
+  code_status=$(clean_cell "$(get_strong_field "$overlay_text" "code bootstrap status")")
+  if [[ "$manual" == "pending" || "$manual" == "in-progress" ]]; then
+    scope_route="manual-bootstrap"
+    scope_route_doc="$root/authorities/manual/MANUAL-BOOTSTRAP.md"
+  elif [[ "$code_mode" != "not_required" && ( "$code_status" == "pending" || "$code_status" == "in-progress" ) ]]; then
+    scope_route="code-bootstrap"
+    scope_route_doc="$root/CODE-BOOTSTRAP.md"
+  elif [[ -n "$scope_diff_path" ]]; then
+    scope_route="normal-work"
+    scope_route_doc="$scope_diff_path"
+  elif [[ -n "$scope_direction_path" ]]; then
+    scope_route="direction-definition"
+    scope_route_doc="$scope_direction_path"
+  else
+    scope_route="idle"
+  fi
+}
+
+local_scope_file() {
+  local root="$1" path="$2" parent
+  [[ -f "$path" && ! -L "$path" ]] || return 1
+  parent=$(cd -P -- "$(dirname "$path")" && pwd -P) || return 1
+  [[ "$parent" == "$root" || "$parent" == "$root/"* ]]
+}
+
+print_workspace_scope() {
+  printf 'Requirement diff index: %s\nActive diff: %s\nActive state: %s\n' \
+    "$scope_index" "$scope_diff" "$scope_state"
+  if [[ -n "$scope_diff_path" ]]; then
+    printf 'Active diff resolved path: %s\nActive diff exists: yes\n' "$scope_diff_path"
+  fi
+  [[ -z "$scope_direction_path" ]] || printf 'Direction in definition: %s\n' "$scope_direction_path"
+  [[ -z "$scope_corrective" ]] || printf 'Review corrective: %s (%s in %s)\n' "$scope_corrective" "$scope_finding" "$scope_review_path"
 }
 
 cmd_state() {
@@ -1564,41 +1676,9 @@ cmd_state() {
   printf 'Code bootstrap source type: %s\n' "${code_source:-unknown}"
   printf 'Code bootstrap requested output: %s\n' "${code_output:-unknown}"
 
-  local index_path
-  index_path=$(find_diff_index "$root" 2>/dev/null || printf '')
-  if [[ -n "$index_path" ]]; then
-    local active_diff="" active_state=""
-    while IFS= read -r line; do
-      case "$line" in
-        active_diff=*)  active_diff="${line#active_diff=}" ;;
-        active_state=*) active_state="${line#active_state=}" ;;
-      esac
-    done < <(active_diff_info "$index_path")
-    printf 'Requirement diff index: %s\n' "$index_path"
-    printf 'Active diff: %s\n' "${active_diff:-unknown}"
-    printf 'Active state: %s\n' "${active_state:-unknown}"
-    if [[ -n "$active_diff" && "$(printf '%s' "$active_diff" | tr '[:upper:]' '[:lower:]')" != "none" ]]; then
-      local diff_dir resolved
-      diff_dir=$(diff_dir_for_index "$root" "$index_path")
-      case "$active_diff" in
-        /*) resolved="$active_diff" ;;
-        *)  resolved="$diff_dir/$active_diff" ;;
-      esac
-      printf 'Active diff resolved path: %s\n' "$resolved"
-      [[ -f "$resolved" ]] && printf 'Active diff exists: yes\n' || printf 'Active diff exists: no\n'
-    fi
-  else
-    printf 'Requirement diff index: not found\n'
-  fi
-
-  printf 'Route: '
-  if [[ "$manual_status" == "pending" || "$manual_status" == "in-progress" ]]; then
-    printf 'manual-bootstrap\n'
-  elif [[ "$code_mode" != "not_required" && ( "$code_status" == "pending" || "$code_status" == "in-progress" ) ]]; then
-    printf 'code-bootstrap\n'
-  else
-    printf 'normal-work\n'
-  fi
+  load_workspace_scope "$root" || return 1
+  print_workspace_scope
+  printf 'Route: %s\n' "$scope_route"
 }
 
 cmd_active_diff_show() {
@@ -1606,40 +1686,74 @@ cmd_active_diff_show() {
   local root
   root=$(resolve_target_dir "$target") || { printf 'ERROR: target path does not exist: %s\n' "$target"; exit 1; }
 
-  local index_path
-  index_path=$(find_diff_index "$root" 2>/dev/null || printf '')
-  if [[ -z "$index_path" ]]; then
-    printf 'ERROR: no REQUIREMENTS_DIFF_INDEX.md found under %s\n' "$root"
-    return 1
+  load_workspace_scope "$root" || return 1
+  printf 'Index: %s\nActive diff: %s\nActive state: %s\n' "$scope_index" "$scope_diff" "$scope_state"
+  [[ -z "$scope_diff_path" ]] || printf 'Resolved path: %s\nExists: yes\n' "$scope_diff_path"
+}
+
+cmd_context() {
+  local target="${1:-.}" root impl_index base plan owner text rows state_col=3 version row ref path count=0 omitted=0
+  local review_index campaign_index
+  root=$(cd -P -- "$target" 2>/dev/null && pwd -P) || { printf 'ERROR: target path does not exist: %s\n' "$target"; return 1; }
+  # A failed command never returns a profile that a host could mistake for authority.
+  load_workspace_scope "$root" local >&2 || return 1
+  printf 'schema\0flow-context-v1\0root\0%s\0route\0%s\0diff_index\0%s\0' "$root" "$scope_route" "$scope_index"
+  [[ -z "$scope_route_doc" ]] || printf 'document\0%s\0' "$scope_route_doc"
+  [[ "$scope_route" == "normal-work" ]] || return 0
+  printf 'diff\0%s\0' "$scope_diff_path"
+  [[ -z "$scope_family" || "$scope_family" == "none" ]] || printf 'family\0%s\0' "$scope_family"
+  review_index=$(overlay_location "$root" "Review index")
+  campaign_index=$(overlay_location "$root" "Test campaign index")
+  local_scope_file "$root" "$review_index" && printf 'review_index\0%s\0' "$review_index"
+  local_scope_file "$root" "$campaign_index" && printf 'campaign_index\0%s\0' "$campaign_index"
+  if [[ -n "$scope_corrective" ]]; then
+    printf 'corrective\0%s\0review\0%s\0finding\0%s\0' "$root/$scope_corrective" "$scope_review_path" "$scope_finding"
   fi
-
-  local active_diff="" active_state=""
-  while IFS= read -r line; do
-    case "$line" in
-      active_diff=*)  active_diff="${line#active_diff=}" ;;
-      active_state=*) active_state="${line#active_state=}" ;;
-    esac
-  done < <(active_diff_info "$index_path")
-
-  if [[ -z "$active_diff" && -z "$active_state" ]]; then
-    printf 'ERROR: %s has no Current Active Diff data\n' "$index_path"
-    return 1
+  impl_index=$(overlay_location "$root" "Implementation packet index")
+  if ! local_scope_file "$root" "$impl_index"; then
+    printf 'packet_projection\0index-unavailable\0'
+    return 0
   fi
-
-  printf 'Index: %s\n' "$index_path"
-  printf 'Active diff: %s\n' "${active_diff:-unknown}"
-  printf 'Active state: %s\n' "${active_state:-unknown}"
-
-  if [[ -n "$active_diff" && "$(printf '%s' "$active_diff" | tr '[:upper:]' '[:lower:]')" != "none" ]]; then
-    local resolved diff_dir
-    diff_dir=$(diff_dir_for_index "$root" "$index_path")
-    case "$active_diff" in
-      /*) resolved="$active_diff" ;;
-      *)  resolved="$diff_dir/$active_diff" ;;
-    esac
-    printf 'Resolved path: %s\n' "$resolved"
-    [[ -f "$resolved" ]] && printf 'Exists: yes\n' || printf 'Exists: no\n'
+  printf 'impl_index\0%s\0' "$impl_index"
+  text=$(cat "$impl_index")
+  plan=$(extract_section "$text" "## 6. Active Diff Planning")
+  owner=$(document_cell "$(printf '%s\n' "$plan" | sed -n 's/^Current active diff: //p')")
+  if [[ "$owner" == "$scope_diff" || "$owner" == "$(basename "$scope_diff_path")" ]]; then
+    rows=$(table_rows "$plan" | tail -n +2)
+  else
+    # The adopted registry may bind each packet directly to a named diff.
+    version=$(basename "$scope_diff_path" | sed -nE 's/^REQUIREMENTS_DIFF_(v[0-9]+(\.[0-9]+)+)-.*\.md$/\1/p')
+    state_col=4
+    rows=$(printf '%s\n' "$text" | awk -F'|' -v diff="$(basename "$scope_diff_path")" -v version="$version" '
+      function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
+      !/^\|/ { table=0; next }
+      trim($2)=="Packet" && trim($3)=="Authority" && trim($4)=="Scope" && trim($5)=="State" { table=1; next }
+      table { owner=trim($3); gsub(/^`|`$/, "", owner) }
+      table && (owner==diff || (version!="" && owner==version)) { print }
+    ')
   fi
+  if [[ -z "$rows" && "$state_col" -eq 4 ]]; then
+    printf 'packet_projection\0no-active-plan\0'
+    return 0
+  fi
+  base=$(scope_category "$root" "Implementation packets" authorities/impl)
+  while IFS= read -r row; do
+    ref=$(document_cell "$(get_cell "$row" 1)")
+    [[ "$ref" == IMPL-*.md ]] && ! is_placeholder "$ref" || continue
+    if [[ "$count" -ge 24 ]]; then
+      omitted=$(( omitted + 1 ))
+      continue
+    fi
+    path="$base/$ref"
+    if [[ -n "$base" && "$path" == "$root/"* ]] &&
+      path=$(scope_document "$root" "${path#"$root"/}" "$base" 'IMPL-*.md'); then
+      printf 'packet\0%s\0packet_state\0%s\0' "$path" "$(clean_cell "$(get_cell "$row" "$state_col")")"
+    else
+      printf 'packet_unavailable\0%s\0' "$ref"
+    fi
+    count=$(( count + 1 ))
+  done <<< "$rows"
+  printf 'packet_projection\0active-plan\0packet_omitted\0%s\0' "$omitted"
 }
 
 where_row_for_alias() {
@@ -1648,6 +1762,8 @@ where_row_for_alias() {
   case "$alias" in
     baseline|"requirements baseline") printf 'Requirements baseline' ;;
     interactions) printf 'Interactions' ;;
+    directions) printf 'Directions' ;;
+    contracts|"product contracts") printf 'Product contracts' ;;
     diffs|"requirement diffs") printf 'Requirement diffs' ;;
     diff-index|"requirement diff index") printf 'Requirement diff index' ;;
     impl|"implementation packets") printf 'Implementation packets' ;;
@@ -1671,7 +1787,7 @@ cmd_where() {
     return 1
   }
   if [[ -z "$alias" ]]; then
-    printf 'Known keys: baseline, interactions, diffs, diff-index, impl, impl-index, reviews, review-index, campaigns, campaign-index, startup-helper, traceability\n'
+    printf 'Known keys: baseline, interactions, directions, contracts, diffs, diff-index, impl, impl-index, reviews, review-index, campaigns, campaign-index, startup-helper, traceability\n'
     return 0
   fi
   local row path
@@ -1692,28 +1808,12 @@ cmd_route() {
   local target="${1:-.}"
   local root
   root=$(resolve_target_dir "$target") || { printf 'ERROR: target path does not exist: %s\n' "$target"; exit 1; }
-  [[ "$(detect_mode "$root")" == "workspace" ]] || {
-    printf 'ERROR: route requires an adopted workspace target\n'
-    return 1
-  }
-  local overlay="$root/authorities/PROJECT-OVERLAY.md"
-  [[ -f "$overlay" ]] || { printf 'ERROR: PROJECT-OVERLAY.md not found under %s\n' "$root"; return 1; }
-  local overlay_text manual_status code_mode code_status
-  overlay_text=$(cat "$overlay")
-  manual_status=$(clean_cell "$(get_strong_field "$overlay_text" "manual bootstrap status")")
-  code_mode=$(clean_cell "$(get_strong_field "$overlay_text" "code bootstrap mode")")
-  code_status=$(clean_cell "$(get_strong_field "$overlay_text" "code bootstrap status")")
-
-  if [[ "$manual_status" == "pending" || "$manual_status" == "in-progress" ]]; then
-    printf 'Route: manual-bootstrap\n'
-    printf 'Reason: manual bootstrap status = %s\n' "$manual_status"
-    printf 'Document: authorities/manual/MANUAL-BOOTSTRAP.md\n'
-  elif [[ "$code_mode" != "not_required" && ( "$code_status" == "pending" || "$code_status" == "in-progress" ) ]]; then
-    printf 'Route: code-bootstrap\n'
-    printf 'Reason: code bootstrap mode = %s, status = %s\n' "$code_mode" "$code_status"
-    printf 'Document: CODE-BOOTSTRAP.md\n'
+  load_workspace_scope "$root" || return 1
+  printf 'Route: %s\n' "$scope_route"
+  if [[ -n "$scope_route_doc" ]]; then
+    printf 'Document: %s\n' "${scope_route_doc#"$root"/}"
   else
-    printf 'Route: normal-work\n'
+    printf 'Next: Define a direction when requested; no implementation packet is active.\n'
   fi
 }
 
@@ -1723,6 +1823,57 @@ cmd_check_impl() {
   abs_path=$(resolve_file_path "$path")
   check_impl_file "$abs_path"
   print_issues "impl" "$abs_path"
+  [[ "$ERR_COUNT" -eq 0 ]]
+}
+
+check_catalog_links() {
+  local catalog="$1" reference parent path
+  if [[ "$catalog_seen" == *$'\n'"$catalog"$'\n'* ]]; then
+    return 0
+  fi
+  catalog_seen="$catalog_seen$catalog"$'\n'
+  while IFS= read -r reference; do
+    reference=$(clean_cell "$reference")
+    [[ -n "$reference" && "$reference" != /* ]] || {
+      emit_error "catalog-link-invalid" "Use an authorities-relative wikilink in $catalog: $reference"
+      continue
+    }
+    [[ "$reference" == *.md ]] || reference="$reference.md"
+    path="$authority/$reference"
+    parent=$(cd -P -- "$(dirname "$path")" 2>/dev/null && pwd -P)
+    if [[ ( "$parent" != "$authority" && "$parent" != "$authority/"* ) || ! -f "$path" || -L "$path" ]]; then
+      emit_error "catalog-link-unresolved" "$catalog links to '$reference'; link to an existing Markdown file inside authorities/."
+      continue
+    fi
+    [[ "$(basename "$path")" != "index.md" ]] || check_catalog_links "$parent/index.md"
+  done < <(awk '{
+    while (match($0, /\[\[[^][]+\]\]/)) {
+      link = substr($0, RSTART + 2, RLENGTH - 4)
+      sub(/[|#].*$/, "", link)
+      print link
+      $0 = substr($0, RSTART + RLENGTH)
+    }
+  }' "$catalog")
+}
+
+cmd_check_catalog() {
+  local root authority catalog_seen=$'\n' label base
+  root=$(resolve_target_dir "${1:-.}") || { printf 'ERROR: catalog requires an existing workspace.\n'; return 1; }
+  authority="$root/authorities"
+  if [[ ! -f "$authority/index.md" || -L "$authority/index.md" || -L "$authority" ]]; then
+    emit_error "catalog-missing" "Install authorities/index.md from the catalog template."
+  else
+    check_catalog_links "$authority/index.md"
+    for label in "Directions" "Product contracts"; do
+      base=$(overlay_location "$root" "$label")
+      [[ -n "$base" && -d "$base" ]] || continue
+      base=$(cd -P -- "$base" && pwd -P)
+      [[ "$base" == "$authority/"* ]] || continue
+      [[ "$catalog_seen" == *$'\n'"$base/index.md"$'\n'* ]] ||
+        emit_error "catalog-extension-unlisted" "Link the $label index ($base/index.md) from authorities/index.md."
+    done
+  fi
+  print_issues "catalog" "$root"
   [[ "$ERR_COUNT" -eq 0 ]]
 }
 
@@ -1822,17 +1973,17 @@ cmd_handoff() {
   check_workspace_mode "$root"
 
   local impl_path
-  for impl_path in "${impl_paths[@]}"; do
+  for impl_path in "${impl_paths[@]+"${impl_paths[@]}"}"; do
     check_impl_file "$(resolve_workspace_file "$root" "$impl_path")"
   done
 
   local diff_path
-  for diff_path in "${diff_paths[@]}"; do
+  for diff_path in "${diff_paths[@]+"${diff_paths[@]}"}"; do
     check_diff_file "$(resolve_workspace_file "$root" "$diff_path")"
   done
 
   local campaign_path
-  for campaign_path in "${campaign_paths[@]}"; do
+  for campaign_path in "${campaign_paths[@]+"${campaign_paths[@]}"}"; do
     check_campaign_file "$(resolve_workspace_file "$root" "$campaign_path")"
   done
 
@@ -1875,6 +2026,9 @@ COMMANDS
   active-diff show [target]
       Show the active requirement diff from REQUIREMENTS_DIFF_INDEX.md.
 
+  context [target]
+      Emit the versioned worktree context as NUL-delimited key/value pairs.
+
   handoff [target] [--impl path] [--diff path] [--campaign path] [--matrix path]
       Run workspace handoff checks, optionally including IMPL/diff/campaign/matrix artifacts.
 
@@ -1889,6 +2043,9 @@ COMMANDS
 
   check campaign <path>
       Validate campaign readiness/result/acceptance and blocker-ledger structure.
+
+  check catalog [target]
+      Validate authority-catalog wikilinks and declared extension indexes.
 
   sync-check [workspace] [--framework path]
       Compare an adopted workspace's installed flow files against this framework.
@@ -1950,6 +2107,9 @@ main() {
     route)
       shift; cmd_route "${1:-.}"
       ;;
+    context)
+      shift; cmd_context "${1:-.}"
+      ;;
     where)
       shift
       case "$#" in
@@ -1988,6 +2148,9 @@ main() {
           shift
           [[ -z "${1:-}" ]] && { printf 'ERROR: check campaign requires a path\n'; exit 1; }
           cmd_check_campaign "$1"
+          ;;
+        catalog)
+          shift; cmd_check_catalog "${1:-.}"
           ;;
         *)
           printf 'ERROR: unknown check subcommand: %s\n' "${1:-}"

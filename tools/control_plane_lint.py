@@ -193,6 +193,12 @@ def clean_cell(value: str) -> str:
     return value.strip().strip("`").strip()
 
 
+def document_cell(value: str) -> str:
+    value = clean_cell(value)
+    link = re.fullmatch(r"\[[^][]+\]\(<?([^<>]+)>?\)", value)
+    return (link[1] if link else value).removeprefix("./")
+
+
 def parse_field_value_table(section_text: str) -> dict[str, str]:
     table_rows = parse_markdown_table(section_text)
     entries: dict[str, str] = {}
@@ -239,7 +245,7 @@ def validate_diff_index(
     result: LintResult,
     index_path: Path,
     diff_dir: Path,
-) -> None:
+) -> dict[str, str] | None:
     if not index_path.exists():
         return
     if not index_path.is_file():
@@ -271,7 +277,19 @@ def validate_diff_index(
         )
         return
 
-    active_fields = parse_field_value_table(active_section)
+    active_fields = {}
+    scope_keys = {"active diff", "active state", "implementation family", "direction in definition", "review corrective"}
+    for row in parse_markdown_table(active_section)[1:]:
+        if len(row) < 2:
+            continue
+        key = normalize_label(row[0])
+        if key not in scope_keys:
+            continue
+        if key in active_fields:
+            result.error("diff-index-duplicate-field", f"Current Active Diff repeats '{key}'; keep a single row.")
+        active_fields[key] = (
+            document_cell(row[1]) if key in {"active diff", "direction in definition", "review corrective"} else clean_cell(row[1])
+        )
     active_diff = active_fields.get("active diff")
     active_state = active_fields.get("active state")
     if not active_diff:
@@ -334,12 +352,17 @@ def validate_diff_index(
     if len(active_rows) > 1:
         result.error(
             "diff-index-multiple-active-heads",
-            "Diff ledger declares more than one active head",
+            "Diff ledger has multiple active heads: " + ", ".join(document_cell(row[0]) for row in active_rows),
         )
-    if active_diff_lower != "none":
+    if active_diff_lower == "none":
+        if active_rows:
+            result.error("diff-index-idle-with-head", "Active diff is none but the ledger marks an active head. Reconcile the pointer and ledger.")
+        if active_fields.get("review corrective", "none").lower() not in {"", "none"}:
+            result.error("diff-index-idle-with-corrective", "No review corrective is executable while Active diff is none.")
+    else:
         active_name = Path(active_diff).name
         has_active_ledger_row = any(
-            clean_cell(row[0]) in {active_diff, active_name}
+            document_cell(row[0]) in {active_diff, active_name}
             for row in active_rows
             if row
         )
@@ -348,6 +371,94 @@ def validate_diff_index(
                 "diff-index-ledger-mismatch",
                 "Active diff is not registered as active head in the diff ledger",
             )
+        if active_fields.get("direction in definition", "none").lower() not in {"", "none"}:
+            result.error("diff-index-direction-with-head", "Clear Direction in definition before admitting an active head. The direction document is preserved.")
+    return active_fields
+
+
+def scope_document(root: Path, value: str, folder: Path, pattern: str) -> Path | None:
+    rel = Path(value)
+    if rel.is_absolute() or any(char in value for char in "\n\r\t"):
+        return None
+    path = root / rel
+    if path.is_symlink() or not path.is_file() or not path.match(pattern):
+        return None
+    path = path.resolve()
+    folder = folder.resolve()
+    return path if folder != root and folder.is_relative_to(root) and path.is_relative_to(folder) else None
+
+
+def validate_scope_links(
+    result: LintResult, fields: dict[str, str], locations: dict[str, tuple[str, str]]
+) -> dict[str, str]:
+    root = result.root
+
+    def location(label: str, default: str) -> Path:
+        if label in locations:
+            return resolve_declared_path(result, root, *locations[label], label) or root
+        return root / default
+
+    def specified(label: str) -> str:
+        value = fields.get(label, "")
+        return "" if value.lower() == "none" else value
+
+    resolved: dict[str, str] = {}
+    if direction := specified("direction in definition"):
+        path = scope_document(root, direction, location("Directions", "authorities/directions"), "DIRECTION-*.md")
+        if path is None or path.name == "DIRECTION-TEMPLATE.md":
+            result.error("direction-pointer-invalid", "Direction in definition must name an existing DIRECTION-*.md under the declared directions directory, not its template.")
+        else:
+            resolved["direction path"] = str(path)
+
+    if not (corrective := specified("review corrective")):
+        return resolved
+    packet = scope_document(root, corrective, location("Implementation packets", "authorities/impl"), "IMPL-*.md")
+    if packet is None or packet.name in {"IMPL-INDEX.md", "IMPL-TEMPLATE.md"}:
+        result.error("review-corrective-invalid", "Review corrective must name one existing IMPL packet under the declared implementation directory.")
+        return resolved
+
+    def filled(value: str) -> bool:
+        value = clean_cell(value)
+        return bool(value) and re.fullmatch(r"\[[^][]+\]", value) is None
+
+    text = read_text(result, packet)
+    gate = parse_strong_fields(extract_section(text, "## 4. Behavioral Definition Gate"))
+    if normalize_label(gate.get("gate status", "")) != "clear":
+        result.error("review-corrective-gate", "Clear the corrective packet's Behavioral Definition Gate before selecting it.")
+    if not filled(gate.get("authority reference", "")):
+        result.error("review-corrective-authority", "The corrective packet's gate must cite the authority for the behavior to restore.")
+    if normalize_label(parse_strong_fields(text).get("execution status", "")) in {
+        "implemented", "merged", "closed", "closed after empirical validation", "cancelled", "deferred", "superseded",
+    }:
+        result.error("review-corrective-terminal", f"Remove {corrective} from the selection: its execution state is terminal.")
+    metadata = parse_strong_fields(extract_section(text, "## Review Corrective"))
+    finding = clean_cell(metadata.get("review finding", ""))
+    if not filled(finding) or not filled(metadata.get("behavior to restore", "")):
+        result.error("review-corrective-fields", "Record the Review finding ID and Behavior to restore in the corrective packet.")
+        return resolved
+    review = scope_document(root, document_cell(metadata.get("review record", "")), location("Review records", "authorities/reviews"), "*.md")
+    if review is None:
+        result.error("review-corrective-review", "Review record must point to an existing review in the declared review directory.")
+        return resolved
+    text = read_text(result, review)
+    findings = parse_markdown_table(extract_section(text, "## 3. Findings / Questions"))[1:]
+    decisions = parse_markdown_table(extract_section(text, "## 5. Decision / Answer"))[1:]
+    if sum(bool(row and clean_cell(row[0]) == finding) for row in findings) != 1 or sum(
+        len(row) >= 3 and clean_cell(row[0]) == finding and filled(row[1]) and filled(row[2]) for row in decisions
+    ) != 1:
+        result.error("review-corrective-decision", f"Record exactly one finding '{finding}' and its decision and authority in {review} before selecting {packet}.")
+    impl_index = location("Implementation packet index", "authorities/impl/IMPL-INDEX.md")
+    if not impl_index.is_file() or impl_index.is_symlink() or not impl_index.resolve().is_relative_to(root):
+        result.error("review-corrective-not-open", f"Use an IMPL index inside the current worktree to register {corrective}.")
+        return resolved
+    rows = parse_markdown_table(extract_section(read_text(result, impl_index), "## 5. Packet Index"))[1:]
+    candidates = [row for row in rows if row and document_cell(row[0]) in {corrective, packet.name}]
+    if len(candidates) != 1 or len(candidates[0]) < 3 or normalize_label(clean_cell(candidates[0][2])) not in {
+        "open", "in progress", "planned", "scaffolded"
+    }:
+        result.error("review-corrective-not-open", f"Register one row for {corrective} in the IMPL index with a non-terminal execution state.")
+    resolved.update({"corrective path": str(packet), "review path": str(review), "finding": finding})
+    return resolved
 
 
 def check_allowed_value(
@@ -897,7 +1008,10 @@ def check_workspace_mode(result: LintResult) -> None:
                 )
                 if resolved_diff_dir is not None:
                     diff_dir = resolved_diff_dir
-            validate_diff_index(result, index_path, diff_dir)
+            checkpoint = len(result.issues)
+            fields = validate_diff_index(result, index_path, diff_dir)
+            if fields and len(result.issues) == checkpoint:
+                validate_scope_links(result, fields, location_map)
 
 
 def main() -> int:
