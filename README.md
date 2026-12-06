@@ -25,7 +25,11 @@ The repository also includes a front-facing manual and a manual bootstrap path. 
 
 ### Project states accepted by the adoption procedure
 
-It is worth knowing before you begin what will happen in each of the three supported starting states, so you can predict the shape of the work ahead.
+Every adoption starts with a stakeholder-confirmed project vision in
+`authorities/directions/vision.md`, based on
+[`VISION-TEMPLATE.md`](templates/VISION-TEMPLATE.md). Reuse accepted intent
+when migrating; do not infer it from existing code. The required vision
+applies in Base and Integrated mode and does not activate work.
 
 **Greenfield — new project, blank slate.** The Starter installs the same
 documentary plane as the other adoption modes, with no active diff. Once

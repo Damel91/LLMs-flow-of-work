@@ -53,6 +53,9 @@ overlay as the activation source of truth for both bootstrap paths.
 ## 3. Operational Orientation
 
 Use overlay sec. 11 tooling instead of duplicating navigation logic here.
+Read `authorities/directions/vision.md` before defining a direction or
+evaluating a change of product scope. Use the existing baseline and active
+diff to determine what is already admitted.
 
 Recommended flow:
 

@@ -12,6 +12,7 @@ Rewrite the links for an adapted layout and omit categories not present.
 
 ## Product
 
+- [[directions/index|Project vision and directions]]
 - [[baseline/index|Baseline]]
 - [[interactions/index|Interactions]]
 - [[diffs/REQUIREMENTS_DIFF_INDEX|Requirements diff register]]

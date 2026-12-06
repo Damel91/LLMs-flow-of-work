@@ -22,10 +22,11 @@ def install_fixture(target):
     shutil.copy2(FRAMEWORK / "tools/flowctl.sh", target / "tools")
     for name in ("CODE-BOOTSTRAP.md", "CODE-WORKFLOW-CONTRACT.md"):
         shutil.copy2(FRAMEWORK / name, target / name)
-    for name in ("baseline", "interactions", "diffs", "impl", "reviews", "campaigns"):
+    for name in ("baseline", "interactions", "directions", "diffs", "impl", "reviews", "campaigns"):
         (a / name).mkdir()
     for source, dest in (
         ("AUTHORITY-INDEX.md", "index.md"),
+        ("VISION-TEMPLATE.md", "directions/VISION-TEMPLATE.md"),
         ("TRACEABILITY_MATRIX.md", "TRACEABILITY_MATRIX.md"),
         ("REQUIREMENTS-DIFF-INDEX-TEMPLATE.md", "diffs/REQUIREMENTS_DIFF_INDEX.md"),
         ("REQUIREMENTS-DIFF-TEMPLATE.md", "diffs/REQUIREMENTS-DIFF-TEMPLATE.md"),
@@ -40,6 +41,20 @@ def install_fixture(target):
         shutil.copy2(templates / source, a / dest)
     for name in ("baseline", "interactions"):
         (a / name / "index.md").write_text(f"# {name.title()}\n", encoding="utf-8")
+    (a / "directions/vision.md").write_text(
+        "# Fixture vision\n\n"
+        "## Problem And Audience\nMaintainers need a clear origin for work.\n\n"
+        "## Intended Outcome\nStart each change from a recorded scope.\n\n"
+        "## Responsibility Boundaries\nThe operator decides intent.\n\n"
+        "## Alternatives And Tradeoffs\nUse plain notes for one-off work.\n\n"
+        "## Design Criterion\nDoes it remove duplicate state?\n\n"
+        "## Observable Success\nA clean checkout can recover its scope.\n",
+        encoding="utf-8",
+    )
+    (a / "directions/index.md").write_text(
+        "# Directions\n\n## Vision\n\n- [[directions/vision]]\n- [[directions/VISION-TEMPLATE]]\n",
+        encoding="utf-8",
+    )
     agent = (templates / "AGENT-TEMPLATE.md").read_text(encoding="utf-8")
     agent = re.sub(r"\nIf `PROJECT-OVERLAY.md`.*?\n---", "\n\n---", agent, count=1, flags=re.S)
     (target / "AGENT.md").write_text(agent.replace("[Project Name]", "Fixture"), encoding="utf-8")
@@ -119,7 +134,6 @@ class DocumentaryPlaneTest(unittest.TestCase):
 
     def test_direction_is_selected_and_manual_bootstrap_has_precedence(self):
         path = self.root / DIRECTION
-        path.parent.mkdir()
         path.write_text("# Fixture direction\n", encoding="utf-8")
         self.change(self.index, "| Direction in definition | none |", f"| Direction in definition | {DIRECTION} |")
         self.both(("route", "."), "Route: direction-definition")
@@ -192,17 +206,19 @@ class DocumentaryPlaneTest(unittest.TestCase):
         self.both(("route", "."), error="review-corrective-not-open")
 
     def test_catalog_extension_and_nested_links(self):
-        overlay = self.root / "authorities/PROJECT-OVERLAY.md"
-        row = "| Directions | `authorities/directions/` | default |"
-        self.change(overlay, "| Traceability matrix | `authorities/TRACEABILITY_MATRIX.md` | default |",
-                    "| Traceability matrix | `authorities/TRACEABILITY_MATRIX.md` | default |\n" + row)
-        folder = self.root / "authorities/directions"
-        folder.mkdir()
-        (folder / "index.md").write_text("# Directions\n\n## Under definition\n\n- [[directions/DIRECTION-SAMPLE]]\n")
-        self.both(("check", "catalog", "."), error="catalog-extension-unlisted")
         index = self.root / "authorities/index.md"
-        self.change(index, "- [[interactions/index|Interactions]]",
-                    "- [[interactions/index|Interactions]]\n- [[directions/index|Directions]]")
+        link = "- [[directions/index|Project vision and directions]]\n"
+        self.change(index, link, "")
+        folder = self.root / "authorities/directions"
+        self.both(("check", "catalog", "."), error="catalog-extension-unlisted")
+        self.change(index, "## Product\n\n", "## Product\n\n" + link)
+        vision = folder / "vision.md"
+        original = vision.read_text(encoding="utf-8")
+        vision.unlink()
+        self.both(("check", "catalog", "."), error="catalog-link-unresolved")
+        vision.write_text(original, encoding="utf-8")
+        nested = folder / "index.md"
+        self.change(nested, "- [[directions/VISION-TEMPLATE]]", "- [[directions/VISION-TEMPLATE]]\n- [[directions/DIRECTION-SAMPLE]]")
         self.both(("check", "catalog", "."), error="catalog-link-unresolved")
         (self.root / DIRECTION).write_text("# Sample\n")
         self.both(("check", "catalog", "."), "errors=0 warnings=0")

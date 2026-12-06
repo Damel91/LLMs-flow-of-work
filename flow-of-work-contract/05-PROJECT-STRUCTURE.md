@@ -68,6 +68,10 @@ separation that the governance contract depends on.
     │   ├── MANUAL-BOOTSTRAP.md
     │   ├── REACHING-THE-LLMS.md
     │   └── *.md                     # supporting notes, if retained
+    ├── directions/                  # project vision and future directions
+    │   ├── index.md
+    │   ├── vision.md
+    │   └── VISION-TEMPLATE.md
     ├── flow-of-work-contract/       # governance layer
     │   ├── 00-INDEX.md
     │   ├── 01-LLM-SESSION-CONTRACT.md
@@ -143,7 +147,7 @@ they are not part of the canonical steady-state structure:
 | `authorities/campaigns/` | Validation evidence, campaign navigation, environment helper, and local campaign creation template | `04-TEST-AND-HANDOFF-CONTRACT.md` and `06-VALIDATION-EXECUTION-CONTRACT.md` | Implementation plans, requirements |
 | `authorities/TRACEABILITY_MATRIX.md` | Accepted factual state across all layers | `02-DOCSET-GOVERNANCE-CONTRACT.md` | Future intent, speculative status |
 | `authorities/index.md` | Navigation catalog, also readable by Understand Anything | Overlay and linked documents | Active state, copied findings, acceptance |
-| `authorities/directions/` (optional) | Greenfield or pre-diff intent under definition | Direction record, then admitted baseline or diff | Execution admission, accepted requirements |
+| `authorities/directions/` | Initial project vision and optional greenfield or pre-diff directions | Confirmed vision or stakeholder decisions; admission stays with the baseline or diff | Execution admission, accepted requirements |
 | `authorities/contracts/` (optional) | Versioned product and interoperability boundaries | Governing baseline or diff | Generic workflow rules, proof of delivery |
 
 ---
@@ -315,6 +319,10 @@ It is not a campaign result and must not be treated as acceptance evidence.
 
 The structure above is the canonical starting point. Projects may adapt it
 within these constraints:
+
+The Starter installs the confirmed `authorities/directions/vision.md`, its
+template and its catalog in all adoption paths. The vision is not a current
+direction pointer or a substitute for accepted product requirements.
 
 **Allowed:**
 - Renaming `baseline/`, `interactions/`, `impl/`, `diffs/`, `reviews/`, or

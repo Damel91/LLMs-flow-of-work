@@ -232,6 +232,7 @@ If this project has adapted the default structure from
 |---|---|---|
 | Requirements baseline | `authorities/baseline/` | [actual path] |
 | Interactions | `authorities/interactions/` | [actual path] |
+| Directions | `authorities/directions/` | default |
 | Requirement diffs | `authorities/diffs/` | [actual path] |
 | Requirement diff index | `authorities/diffs/REQUIREMENTS_DIFF_INDEX.md` | [actual path] |
 | Implementation packets | `authorities/impl/` | [actual path] |
@@ -243,15 +244,15 @@ If this project has adapted the default structure from
 | Test environment startup helper | `authorities/campaigns/TEST-ENVIRONMENT-STARTUP.md` | [actual path] |
 | Traceability matrix | `authorities/TRACEABILITY_MATRIX.md` | default |
 
-Add a `Directions` row for an installed direction directory
-(`authorities/directions/` by default), and a `Product contracts` row for an
-installed product contracts directory (`authorities/contracts/` by default).
-These optional locations are not a second source of current work state.
+The directions directory contains the confirmed project vision and its
+template. Add a `Product contracts` row only when that directory is needed
+(`authorities/contracts/` by default). These locations are not a second
+source of current work state.
 `authorities/index.md` is the navigational projection of this map.
 
 If no adaptations were made, write `default` in the Actual location column.
-The traceability matrix is a fixed bootstrap anchor; keep its Actual location
-as `default`.
+The traceability matrix and directions directory are fixed bootstrap anchors;
+keep their Actual location as `default`.
 
 ---
 

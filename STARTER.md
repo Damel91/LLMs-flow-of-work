@@ -82,6 +82,7 @@ Before starting the guided procedure, read in this order:
 21. `CODE-BOOTSTRAP.md`
 22. `manual/REACHING-THE-LLMS.md`
 23. `manual/MANUAL-BOOTSTRAP.md`
+24. `templates/VISION-TEMPLATE.md`
 
 Goal:
 
@@ -101,6 +102,7 @@ Goal:
 Run these steps in sequence.
 Ask one question at a time.
 Do not skip ahead unless the user explicitly collapses steps.
+Collapsing questions does not waive the initial project vision.
 
 ### Step 1 — Identify the project state
 
@@ -150,6 +152,29 @@ Record:
 
 - conversation language
 - documentation language
+
+### Step 4a — Define the initial project vision (required)
+
+Use `templates/VISION-TEMPLATE.md` before proceeding to perimeter and
+structure. This step is required for `greenfield`, `migration`, and
+`code_first`, in Base or Integrated mode, with or without filesystem access.
+
+- For greenfield, elicit the problem, audience, intended outcome, and
+  boundaries from the stakeholder.
+- For migration, reuse the existing vision and other accepted sources where
+  they answer the template. Ask only for missing or conflicting decisions.
+- For code-first, use the stakeholder's stated intent. Existing behavior may
+  inform the discussion but cannot establish intent on its own. Do not defer
+  the vision to code bootstrap.
+
+Work in the declared documentation language. Resolve the necessary answers
+one question at a time; stop adoption if the vision cannot be grounded. The
+vision describes the project, not the current change. It does not substitute
+for an accepted baseline, activate a diff, or admit a packet.
+
+Prepare the filled draft now. Show it for confirmation in Step 11; do not
+write before that confirmation. Preserve an existing vision if already
+confirmed and complete; do not replace it with a blank template.
 
 ### Step 5 — System perimeter
 
@@ -271,8 +296,9 @@ Before proceeding, state explicitly to the user:
 
 "In this phase-1 flow you may adapt the operational layer layout, but the
 bootstrap anchors remain fixed: `AGENT.md` stays at root; `authorities/`
-remains the authority root; `authorities/manual/`, `PROJECT-OVERLAY.md`, the
-contract set, and `TRACEABILITY_MATRIX.md` keep their framework locations.
+remains the authority root; `authorities/manual/`, `authorities/directions/`,
+`PROJECT-OVERLAY.md`, the contract set, and `TRACEABILITY_MATRIX.md` keep their
+framework locations.
 `IMPL-INDEX.md` follows the final location of the `impl` layer you choose. If
 your chosen `impl`, `diffs`, `reviews`, or `campaigns` locations would make
 direct template paths false, this is a `structure_override` case."
@@ -317,6 +343,7 @@ Before creating anything, summarize:
 - operating mode and the exact optional integration files
 - conversation language
 - documentation language
+- the filled initial project vision for stakeholder confirmation
 - system perimeter
 - protected subsystems
 - behavioral reference
@@ -330,7 +357,8 @@ Ask:
 "This is the structure and configuration I am about to create. Do you want to
 proceed?"
 
-Do not create files before confirmation.
+Do not create files before the stakeholder confirms the vision and the
+installation. If either is still unresolved, adoption is not complete.
 
 ### Step 12 — Create the structure
 
@@ -354,6 +382,9 @@ receives:
 - `authorities/TRACEABILITY_MATRIX.md`
 - `authorities/flow-of-work-contract/*`
 - `authorities/manual/*`
+- `authorities/directions/vision.md`, filled and confirmed
+- `authorities/directions/VISION-TEMPLATE.md`
+- `authorities/directions/index.md`
 - `IMPL-INDEX.md` at the final `impl` location
 - `REQUIREMENTS_DIFF_INDEX.md` at the final diff-index location
 - `REQUIREMENTS-DIFF-TEMPLATE.md` at the final `diffs` location
@@ -376,8 +407,15 @@ and wikilinks to actual documents when there are any. Use the existing
 registers for diffs, implementation, review and campaigns. Do not duplicate
 their statuses in the catalog.
 
-Install `directions/` and its `DIRECTION-TEMPLATE.md` when the project chooses
-to record a greenfield or pre-diff direction. Install `contracts/` and its
+Install the confirmed vision and copy `templates/VISION-TEMPLATE.md` into
+`authorities/directions/` in every structure path. Create the directions
+index with links `[[directions/vision|Project vision]]` and
+`[[directions/VISION-TEMPLATE|Vision template]]`, relative to `authorities/`.
+For chat-only output, provide these files and the confirmed vision as part of
+the exact install set. A placeholder file is not a vision.
+
+Install `DIRECTION-TEMPLATE.md` when the project chooses to record a greenfield
+or pre-diff direction. Install `contracts/` and its
 `CONTRACT-TEMPLATE.md` when there is a product boundary to specify. Give each
 installed extension an `index.md`, record its path in overlay section 10,
 and link it from the catalog. Do not install `findings/`: findings belong
@@ -668,6 +706,9 @@ Check at least:
   `[Project Name]`
 - `authorities/index.md` points to the installed catalog documents; run
   `bash tools/flowctl.sh check catalog .` when the shell is available
+- `authorities/directions/vision.md` contains all sections of the confirmed
+  vision, without template placeholders, and is linked from the directions
+  index. `authorities/directions/VISION-TEMPLATE.md` is installed next to it.
 - `authorities/flow-of-work-contract/00-INDEX.md` exists
 - `authorities/flow-of-work-contract/01-LLM-SESSION-CONTRACT.md` exists
 - `authorities/flow-of-work-contract/02-DOCSET-GOVERNANCE-CONTRACT.md` exists
@@ -794,6 +835,9 @@ The required install set is:
 - `authorities/TRACEABILITY_MATRIX.md`
 - `authorities/flow-of-work-contract/*`
 - `authorities/manual/*`
+- `authorities/directions/vision.md`
+- `authorities/directions/VISION-TEMPLATE.md`
+- `authorities/directions/index.md`
 - `IMPL-INDEX.md` at the final `impl` location
 - `REQUIREMENTS_DIFF_INDEX.md` at the final diff-index location
 - `REQUIREMENTS-DIFF-TEMPLATE.md` at the final `diffs` location
@@ -865,6 +909,7 @@ At the end, produce an explicit summary containing:
 - project identity
 - adoption mode
 - adoption procedure
+- confirmed vision path
 - selected languages
 - perimeter
 - protected subsystems
