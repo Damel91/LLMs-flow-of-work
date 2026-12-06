@@ -415,3 +415,19 @@ Coding work can be considered technically closed only when:
 
 If the code passes tests but fails the logic, reuse, or cleanup review, it is
 not technically closed.
+
+## 17. Engineering Decisions And Semantic Mismatches
+
+Resolve implementation and architecture uncertainty by investigating the
+current code, applicable authorities and reusable approaches. Record the
+technical choice in the governing packet before treating the work as ready
+for execution. Ask the stakeholder about intended behavior, scope or an
+architectural decision they explicitly reserved. Technical uncertainty alone
+is not an approval gate.
+
+A known mismatch against agreed behavior stops the affected execution.
+Reassess the requirement, scenario and packet, then link the finding to a
+corrective packet with a regression obligation. Do not revise agreed intent
+to justify incorrect behavior. An actual change to intent goes through the
+requirements diff. Evidence, verification and stakeholder acceptance are
+separate decisions.

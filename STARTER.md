@@ -302,11 +302,19 @@ If `adoption mode` is `greenfield` or `code_first`, skip this step.
 
 ### Step 11 — Preview the end state
 
+Select the operating mode independently of adoption:
+
+- **Base** (default): Markdown, Git and `flowctl`; no host integration.
+- **Integrated / OpenCode**: same installed plane, plus the optional local
+  adapter in `integrations/opencode/`. Using OpenCode alone does not imply
+  consent to install it. Do not write to global host configuration here.
+
 Before creating anything, summarize:
 
 - project name
 - adoption mode
 - adoption procedure (`starter_guided`)
+- operating mode and the exact optional integration files
 - conversation language
 - documentation language
 - system perimeter
@@ -358,6 +366,33 @@ receives:
 - `CODE-BOOTSTRAP.md`
 - `CODE-WORKFLOW-CONTRACT.md`
 - `tools/flowctl.sh`
+- `authorities/index.md`, derived from `templates/AUTHORITY-INDEX.md`
+
+Apply the catalog in all adoption paths, including structure overrides and
+chat-only output. Rewrite wikilink paths relative to `authorities/` using the
+actual installed locations. For baseline and interactions create an
+`index.md` per cataloged directory: a title, one or more category headings,
+and wikilinks to actual documents when there are any. Use the existing
+registers for diffs, implementation, review and campaigns. Do not duplicate
+their statuses in the catalog.
+
+Install `directions/` and its `DIRECTION-TEMPLATE.md` when the project chooses
+to record a greenfield or pre-diff direction. Install `contracts/` and its
+`CONTRACT-TEMPLATE.md` when there is a product boundary to specify. Give each
+installed extension an `index.md`, record its path in overlay section 10,
+and link it from the catalog. Do not install `findings/`: findings belong
+in reviews. Under a structure override, categories outside `authorities/`
+remain discoverable through the overlay, outside the native wiki catalog.
+
+Keep the diff index idle when there is no admitted diff. If the stakeholder
+has selected a direction for definition, set `Direction in definition` to
+that document's workspace-relative path. Do not open an implementation
+packet for this route.
+
+In Integrated mode only, follow `integrations/opencode/README.md` for the
+project-local files. Existing user instructions and settings remain in
+place. The workstation skill may be installed once separately; it is not
+part of the required project install set.
 
 `TRACEABILITY_MATRIX.md` is always installed as a template. Its content may be
 empty or skeletal, but the file itself is part of the operational control
@@ -631,6 +666,8 @@ Check at least:
 
 - `authorities/PROJECT-OVERLAY.md` exists and its project identity is no longer
   `[Project Name]`
+- `authorities/index.md` points to the installed catalog documents; run
+  `bash tools/flowctl.sh check catalog .` when the shell is available
 - `authorities/flow-of-work-contract/00-INDEX.md` exists
 - `authorities/flow-of-work-contract/01-LLM-SESSION-CONTRACT.md` exists
 - `authorities/flow-of-work-contract/02-DOCSET-GOVERNANCE-CONTRACT.md` exists
@@ -769,6 +806,7 @@ The required install set is:
 - `CODE-BOOTSTRAP.md`
 - `CODE-WORKFLOW-CONTRACT.md`
 - `tools/flowctl.sh`
+- `authorities/index.md` and the cataloged directory indexes
 - any minimum operational docs explicitly created during adoption
 
 When filesystem shell access is available on macOS, Linux, or Windows through
@@ -869,7 +907,7 @@ Otherwise conclude with:
 sessions from `AGENT.md` at the project root. If overlay sec. 8 still declares
 manual onboarding pending or in progress, `AGENT.md` will first route the
 session into `authorities/manual/MANUAL-BOOTSTRAP.md`; if manual onboarding is
-completed or explicitly skipped, normal work begins from the control plane in
+completed or explicitly skipped, resolve the current route from the control plane in
 `authorities/`. `CODE-BOOTSTRAP.md` remains installed as a dormant integration
 artifact unless later operational state activates it. Normal code work is
 governed by `CODE-WORKFLOW-CONTRACT.md`."

@@ -27,7 +27,12 @@ The repository also includes a front-facing manual and a manual bootstrap path. 
 
 It is worth knowing before you begin what will happen in each of the three supported starting states, so you can predict the shape of the work ahead.
 
-**Greenfield — new project, blank slate.** The adoption procedure runs entirely within the starter session. At the end, you have an empty but fully configured destination project: `AGENT.md`, `CODE-BOOTSTRAP.md`, `CODE-WORKFLOW-CONTRACT.md`, and `tools/flowctl.sh` installed at the root, `authorities/` structure in place, overlay populated with your answers, `TRACEABILITY_MATRIX.md` installed, and the standing diff, review, campaign, startup-helper, and template documents installed in their authority folders. Baseline and interactions are otherwise left empty or minimally seeded according to your adoption choices. No further initialization is needed — the starter leaves the project ready for normal work.
+**Greenfield — new project, blank slate.** The Starter installs the same
+documentary plane as the other adoption modes, with no active diff. Once
+required bootstrap is complete, the project is idle or in direction definition
+until there is an admitted direction outcome or diff. The first baseline can
+come from a greenfield direction. An existing project can instead use a
+pre-diff direction to frame a change before opening the diff.
 
 **Existing project with documents to migrate.** The adoption procedure runs within the starter session and includes an explicit mapping step where you decide which existing documents become baseline, interactions, diffs, implementation records, reviews, campaigns, and which stay archived. The mapping is collaborative — the starter asks one question at a time and records your decisions. At the end the destination project has a populated `authorities/` structure reflecting both the framework's expected layout and the content you chose to carry forward. The starter leaves the project ready for normal work.
 
@@ -112,6 +117,7 @@ installed overlay records for day-to-day navigation:
 - `bash tools/flowctl.sh route .`
 - `bash tools/flowctl.sh where . diff-index`
 - `bash tools/flowctl.sh active-diff show .`
+- `bash tools/flowctl.sh check catalog .`
 - `bash tools/flowctl.sh handoff . --impl authorities/impl/IMPL-1.md --matrix authorities/TRACEABILITY_MATRIX.md`
 - `bash tools/flowctl.sh check diff authorities/diffs/REQUIREMENTS_DIFF-1.md`
 - `bash tools/flowctl.sh check campaign authorities/campaigns/TestCampaign-1.md`
@@ -131,6 +137,27 @@ If neither tool is available (chat-only or no shell access), use the portable
 Markdown fallback:
 
 - `Read tools/CONTROL-PLANE-LINT-SPEC.md and execute it in framework or workspace mode`
+
+### Operating modes
+
+Choose **Base** for the document plane with no host plugin, or **Integrated**
+to add [OpenCode recovery](integrations/opencode/README.md). Both use the same
+overlay, active diff and review records. Neither depends on Flower. The
+optional OpenCode workstation skill applies in either mode.
+
+The catalog at `authorities/index.md` is for navigation. Point Understand
+Anything's knowledge mode at `authorities/`, not the repository root. The
+overlay and named registers remain authoritative. Use `directions/` for
+work before admission, `contracts/` for product boundaries, and keep findings
+in the owning review. For an existing installation, merge the catalog and
+selection rows without replacing its populated registers; use `sync-check`
+and `handoff` to verify the result.
+
+Maintainers can run `python3 -B -m unittest discover -s tests -v` for the
+isolated document and recovery fixtures, or
+`node tests/opencode_native.mjs /path/to/opencode-cli` for native compaction
+with a local scripted provider. The latter starts temporary loopback
+services and does not use a personal OpenCode profile.
 
 ---
 

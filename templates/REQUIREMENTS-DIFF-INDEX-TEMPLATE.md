@@ -51,6 +51,15 @@ The active diff:
   because it is listed here.
 
 If no scope-changing work is active, keep `Active diff` set to `none`.
+The ledger must then have zero active heads. This is a valid idle workspace,
+not an incomplete installation. Register a direction being defined using
+`Direction in definition`; this changes the route, not execution authority.
+Clear that pointer when promoting a diff. The direction document stays in history.
+
+`Review corrective` may select one admitted corrective IMPL alongside an active
+diff. The packet names its review, finding, and behavior to restore. Other
+follow-ups may be planned without selection. Do not select a corrective while
+idle, or use one to introduce new requirements.
 
 ---
 
@@ -60,6 +69,8 @@ If no scope-changing work is active, keep `Active diff` set to `none`.
 |---|---|
 | Active diff | none |
 | Active state | none |
+| Direction in definition | none |
+| Review corrective | none |
 | Change line | none |
 | Implementation family | none |
 | Required first propagation | none |
@@ -107,6 +118,7 @@ Update this file when:
 4. a diff is accepted through test-campaign evidence;
 5. active work is paused and no diff should govern current implementation;
 6. an `IMPL-*` family changes which diff it executes.
+7. the current direction or the selected review corrective changes.
 
 Do not update `TRACEABILITY_MATRIX.md` just because this index changes. The
 matrix moves only from accepted evidence.

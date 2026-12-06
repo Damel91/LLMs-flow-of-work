@@ -71,6 +71,11 @@ Record the answer when the review is resolved.
 |---|---|---|
 | [action] | [user / model / future packet] | [same IMPL / follow-up / successor diff / docs update / none] |
 
+When a finding restores existing behavior, link the corrective IMPL and retain
+the finding and decision here. Use a successor diff for a change of intent.
+An unresolved finding is not execution approval. Do not maintain a second
+findings register.
+
 ---
 
 ## 7. Closure

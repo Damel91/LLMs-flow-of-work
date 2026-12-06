@@ -16,6 +16,7 @@ desktop.ini
 /tmp/
 /.local/
 /.starter-work/
+/maintenance-plans/
 
 # Archives and build artifacts (not expected in this repo, but cheap to exclude)
 *.zip

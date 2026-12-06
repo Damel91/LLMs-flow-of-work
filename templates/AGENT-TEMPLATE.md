@@ -78,7 +78,11 @@ Recommended flow:
 ## 4. Hard Stops
 
 - Docs govern product intent and workflow.
-- No non-trivial work without an active `IMPL-*`.
+- No non-trivial implementation without an admitted `IMPL-*`. Use
+  `flowctl route .` to distinguish bootstrap, idle, direction definition and
+  active diff work. Idle and direction definition do not admit execution.
+- A selected corrective packet restores an already agreed behavior from a
+  review. A change of intent goes through the requirements diff.
 - Do not infer the active diff from filenames or recency; use the index/tooling.
 - `TRACEABILITY_MATRIX.md` is factual state only. Update it only from evidence.
 - If behavior is not defined, stop and ask instead of inventing it.

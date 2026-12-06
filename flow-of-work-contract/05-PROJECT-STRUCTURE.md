@@ -142,6 +142,9 @@ they are not part of the canonical steady-state structure:
 | `authorities/reviews/` | Review holds, clarification records, and local review templates | `02-DOCSET-GOVERNANCE-CONTRACT.md` | Implementation plans, campaign evidence |
 | `authorities/campaigns/` | Validation evidence, campaign navigation, environment helper, and local campaign creation template | `04-TEST-AND-HANDOFF-CONTRACT.md` and `06-VALIDATION-EXECUTION-CONTRACT.md` | Implementation plans, requirements |
 | `authorities/TRACEABILITY_MATRIX.md` | Accepted factual state across all layers | `02-DOCSET-GOVERNANCE-CONTRACT.md` | Future intent, speculative status |
+| `authorities/index.md` | Navigation catalog, also readable by Understand Anything | Overlay and linked documents | Active state, copied findings, acceptance |
+| `authorities/directions/` (optional) | Greenfield or pre-diff intent under definition | Direction record, then admitted baseline or diff | Execution admission, accepted requirements |
+| `authorities/contracts/` (optional) | Versioned product and interoperability boundaries | Governing baseline or diff | Generic workflow rules, proof of delivery |
 
 ---
 

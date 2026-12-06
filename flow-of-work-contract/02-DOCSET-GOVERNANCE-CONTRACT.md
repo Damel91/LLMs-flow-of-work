@@ -173,6 +173,23 @@ Practical consequence:
 - retroactive editing of non-head diffs is prohibited because it changes
   project history
 
+### 4.2 Idle, Direction Definition And Review Corrections
+
+`Active diff = none` and zero active ledger heads is a valid idle project.
+Neither idle nor direction definition admits implementation. The index may
+name one direction in definition without admitting it as product intent.
+A greenfield direction may lead to the first baseline; a pre-diff direction
+may lead to a requirements diff. Parked directions and parked diffs are not
+execution authority. Admission is explicit, never based on recency.
+
+Alongside an active diff, the index may select at most one review corrective
+for execution outside the diff's implementation family. The IMPL must
+identify the existing behavior to restore, an exact review finding and the
+recorded decision. Other follow-ups may remain planned. Linking a review
+cannot amend product intent, skip the behavioral definition gate, or turn
+verification into acceptance. When the fix changes agreed intent, use the
+active diff or an admitted successor instead.
+
 ## 5. Temporary Supersession And Staleness
 
 Baseline requirements and scenario documents may temporarily lag behind an

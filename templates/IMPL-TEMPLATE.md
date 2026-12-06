@@ -156,6 +156,17 @@ If blocked, record the missing behavior and stop implementation.
 |---|---|---|
 | [behavior] | [gap] | [narrow user question or reference needed] |
 
+## Review Corrective
+
+Include this section only for a packet selected as a review corrective. The
+review must already record the finding and a decision with an authority. This
+packet restores that behavior and owns its regression evidence; it does not
+change the requirement.
+
+**Review record:** [workspace-relative review document path]
+**Review finding:** [exact ID in Findings / Questions and Decision / Answer]
+**Behavior to restore:** [governing requirement or scenario and expected behavior]
+
 ---
 
 ## 5. Implementation Plan

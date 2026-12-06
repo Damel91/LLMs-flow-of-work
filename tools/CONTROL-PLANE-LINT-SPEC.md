@@ -3,6 +3,27 @@
 This document is the runtime-neutral version of the control-plane integrity
 audit.
 
+## Running workspace scope
+
+Read the current diff fields and ledger as one record. `none` must have zero
+ledger heads; a named head must exist and be the sole corresponding ledger
+head. Do not recover work from inconsistent or missing pointers. Bootstrap
+takes precedence over the post-bootstrap routes `idle`, `direction-definition`
+and `normal-work`. An idle workspace may select a direction document, but
+not an implementation or corrective packet.
+
+The optional `Review corrective` field selects one IMPL only. Its gate must
+be clear, its registry entry open, and its referenced review must record the
+named finding and its decision. The packet names the behavior being restored.
+The `context` command projects verified scope references for a host, not
+execution authorization. The wire is described in
+[`integrations/opencode/README.md`](../integrations/opencode/README.md).
+
+For `check catalog`, start at `authorities/index.md`, follow linked subindexes,
+and verify wikilink targets within the same authority root. A declared
+directions or product-contracts directory within that root must be listed.
+This catalog check is separate from the governing registers.
+
 Use it when:
 
 - the active model cannot run `python3`
