@@ -131,6 +131,8 @@ class DocumentaryPlaneTest(unittest.TestCase):
         views = self.both(("context", "."), "route\0idle\0")
         self.assertEqual(*views)
         self.assertNotIn(b"packet\0", views[0])
+        self.assertIn(f"vision\0{self.root / 'authorities/directions/vision.md'}\0".encode(), views[0])
+        self.assertNotIn(b"Maintainers need a clear origin for work.", views[0])
 
     def test_direction_is_selected_and_manual_bootstrap_has_precedence(self):
         path = self.root / DIRECTION

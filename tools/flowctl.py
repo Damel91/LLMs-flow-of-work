@@ -346,6 +346,9 @@ def command_context(args: argparse.Namespace) -> int:
     emit("root", str(root))
     emit("route", scope["route"])
     emit("diff_index", scope["diff index"])
+    vision = root / "authorities/directions/vision.md"
+    if vision.is_file() and not vision.is_symlink() and vision.resolve().is_relative_to(root):
+        emit("vision", str(vision))
     if "document" in scope:
         emit("document", scope["document"])
     if scope["route"] != "normal-work":

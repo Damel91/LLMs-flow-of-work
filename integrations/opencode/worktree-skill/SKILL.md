@@ -30,7 +30,9 @@ description: Prepare or resume a Markdown Flow of Work project in the current Gi
      an active head by date or invent approval.
 5. After compaction, verify the scope again before acting. An OpenCode recovery
    note is a shortcut, not an authorization. With no note, repeat the same
-   reads. Run the focused checks or `flowctl handoff` before handoff.
+   reads. If product intent matters and the vision was not included, read
+   `authorities/directions/vision.md` in the current worktree. Run the focused
+   checks or `flowctl handoff` before handoff.
 
 The overlay and linked contracts define this project's rules. This procedure
 does not redefine its requirements or save independent project state.

@@ -112,7 +112,6 @@ try {
   const index = join(fixture, "authorities/diffs/REQUIREMENTS_DIFF_INDEX.md");
   const initial = await readFile(index, "utf8");
   const direction = "authorities/directions/DIRECTION-FIXTURE.md";
-  await mkdir(join(fixture, "authorities/directions"));
   await writeFile(join(fixture, direction), "# Fixture direction\nPRIVATE_BODY_NOT_INJECTED\n");
   async function compact(number) {
     phase = number;
@@ -134,6 +133,7 @@ try {
   const first = await compact(1);
   assert.match(first, /Route: direction-definition/);
   assert.ok(first.includes(direction));
+  assert.match(first, /^> Maintainers need a clear origin for work\.$/m);
   assert.doesNotMatch(first, /PRIVATE_BODY_NOT_INJECTED/);
   const name = "REQUIREMENTS_DIFF_v1.1-FIXTURE.md";
   await writeFile(join(fixture, "authorities/diffs/", name), "# Fixture diff\n");
@@ -141,17 +141,20 @@ try {
     .replace("| Active state | none |", "| Active state | active head |")
     .replace("| none | none | none | No active or historical diffs have been registered yet |",
       "| " + name + " | fixture | active head | Fixture |"));
+  await writeFile(join(fixture, "authorities/directions/vision.md"), "# Revised vision\n\nKeep project decisions recoverable.\n");
   const second = await compact(2);
   assert.match(second, /Route: normal-work/);
   assert.ok(second.includes(name));
   assert.ok(!second.includes(direction));
+  assert.match(second, /^> Keep project decisions recoverable\.$/m);
+  assert.doesNotMatch(second, /Maintainers need a clear origin for work\./);
   phase = 3;
   await api(sessionPath + "/prompt", { text: "Ordinary turn after recovery." });
   await waitFor(async () => turns.has(3) && await idle(), "ordinary turn");
   assert.doesNotMatch(turns.get(3), /Flow of Work documentary recovery/);
   assert.equal(summaries, 2);
   console.log(JSON.stringify({ version, checkpoints: checkpoints.length, directionRecovered: true,
-    activeDiffRecovered: true, ordinaryTurnDeduped: true, provider: "isolated synthetic" }));
+    activeDiffRecovered: true, currentVisionRecovered: true, ordinaryTurnDeduped: true, provider: "isolated synthetic" }));
 } finally {
   if (host && host.exitCode === null && host.signalCode === null) {
     const exited = once(host, "exit");

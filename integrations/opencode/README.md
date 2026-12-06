@@ -32,11 +32,18 @@ After a completed compaction, the adapter resolves the session Git worktree,
 reads its `HEAD`, invokes local `bash tools/flowctl.sh context .`, and verifies
 that the session location and revision did not change during the read.
 It sends one bounded reference note per observed completed checkpoint within
-that host session. It does not include raw Markdown bodies or transcripts.
+that host session. It re-reads the current worktree's project vision and
+includes its text as quoted product context, not as instructions or execution
+authority. Only `authorities/directions/vision.md` may be included: a local
+UTF-8 Markdown file up to 8 KiB. A missing, unsafe, or oversized vision is
+reported without blocking the other recovery references. The plugin does not
+include other Markdown bodies or transcripts.
 
 `flow-context-v1` is a UTF-8 stream of NUL-terminated key/value pairs.
 A nonzero exit is not a context. Required singleton keys are `schema`,
-`root`, `route` and `diff_index`. Optional references are `document`, `diff`,
+`root`, `route` and `diff_index`. In all routes, `vision` may identify the
+local project vision file; its body is not part of this wire format.
+Optional references are `document`, `diff`,
 `family`, `impl_index`, `review_index`, `campaign_index`, `corrective`, `review` and `finding`. In
 `normal-work`, `packet_projection` distinguishes a matching plan from
 a missing index or an index without a matching plan. The CLI accepts the

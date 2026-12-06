@@ -1693,11 +1693,13 @@ cmd_active_diff_show() {
 
 cmd_context() {
   local target="${1:-.}" root impl_index base plan owner text rows state_col=3 version row ref path count=0 omitted=0
-  local review_index campaign_index
+  local vision review_index campaign_index
   root=$(cd -P -- "$target" 2>/dev/null && pwd -P) || { printf 'ERROR: target path does not exist: %s\n' "$target"; return 1; }
   # A failed command never returns a profile that a host could mistake for authority.
   load_workspace_scope "$root" local >&2 || return 1
   printf 'schema\0flow-context-v1\0root\0%s\0route\0%s\0diff_index\0%s\0' "$root" "$scope_route" "$scope_index"
+  vision="$root/authorities/directions/vision.md"
+  local_scope_file "$root" "$vision" && printf 'vision\0%s\0' "$vision"
   [[ -z "$scope_route_doc" ]] || printf 'document\0%s\0' "$scope_route_doc"
   [[ "$scope_route" == "normal-work" ]] || return 0
   printf 'diff\0%s\0' "$scope_diff_path"
